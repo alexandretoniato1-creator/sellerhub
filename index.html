@@ -14679,7 +14679,7 @@ var HubMC=(function(){
         atrativas:ofertas.filter(function(x){ return x.atrativa; }),
         rebate: A ? A.rebate_rs : 0, rebatePct: A ? A.meli_pct : 0, recebe: A ? A.recebe : null,
         descPct: A && A.preco_original ? 100*(A.preco_original-A.preco)/A.preco_original : null,
-        vendaDia: vd, mcHub: null, mcPromo: null };
+        vendaDia: vd, mcHub: null, mcPromo: null, pixPct: pix ? pix.meli_pct : null };
       if(mcDe){
         var m=mcDe(sku, a.item_id);
         o.mcHub = m ? m.mc : null; o._noPreco = m ? m.noPreco : null;
@@ -14721,6 +14721,7 @@ var HubMC=(function(){
       G.recebe=P.recebe; G.preco_cheio=P.preco_cheio; G.descPct=P.descPct; G.mcPromo=P.mcPromo; G.mcHub=P.mcHub;
       G.vence=I.some(function(o){ return o.vence; }); G.semFila=I.some(function(o){ return o.semFila; });
       G.vendaDia=I.reduce(function(s,o){ return s+o.vendaDia; },0);
+      G.pixPct=Math.max.apply(null,I.map(function(o){ return o.pixPct||0; }))||null;
       G.ofertas=I.reduce(function(s,o){ return s+o.ofertas.length; },0);
       G.venceEm=Math.min.apply(null,I.map(function(o){ return o.venceEm===null?1e9:o.venceEm; }));
       return G;
@@ -14764,6 +14765,8 @@ var HubMC=(function(){
     var hub={}, links={}, mcEstado=null;
     try{ if(typeof hubMcCarregar==='function') hub=await hubMcCarregar()||{}; if(typeof hubLinksCarregar==='function') links=await hubLinksCarregar()||{}; }catch(x){}
     try{ var hd=await hubDados(); mcEstado=HubMC.carregar(hd.produtos, hd.md, hd.fiscal); }catch(x){ console.warn('[Promoções] Hub', x); mcEstado=null; }
+    if(mcEstado && !mcEstado.total) mcEstado=null;   // Hub sem dado lido: não é "conta mudou", é "não li"
+
     var mcOk = !!(mcEstado && mcEstado.total && mcEstado.iguais/mcEstado.total>=0.9);
     function mcDe(sku, item){
       if(typeof hubResolver!=='function') return null;
@@ -14778,7 +14781,7 @@ var HubMC=(function(){
 
   /* ── filtros ── */
   var FILTROS=[['todos','Todos os anúncios'],['atrativa','Com oferta que vale a pena'],['vence','Promoção vence em até 3 dias'],['cheio','No preço cheio, com oferta esperando'],
-    ['semRebMelhor','Sem rebate, com opção melhor'],['programada','Com oferta programada'],['rebate','Com rebate ativo'],['semRebate','Promoção sem rebate'],['semPromo','Sem promoção ativa']];
+    ['semRebMelhor','Sem rebate, com opção melhor'],['programada','Com oferta programada'],['pix','Com Pix 100% ML'],['rebate','Com rebate ativo'],['semRebate','Promoção sem rebate'],['semPromo','Sem promoção ativa']];
   function passa(o){
     var f=_p.filtro;
     if(f==='atrativa') return o.atrativas.length>0;
@@ -14789,6 +14792,7 @@ var HubMC=(function(){
     if(f==='semRebate') return !!o.ativa && !(o.rebate>0);
     if(f==='semPromo') return !o.ativa;
     if(f==='programada') return o.programadas.length>0;
+    if(f==='pix') return !!o.pix;
     return true;
   }
   function daMarca(c){ return c.linhas.filter(function(o){ return _p.marca==='todas' || o.marca===_p.marca; }); }
@@ -14838,7 +14842,7 @@ var HubMC=(function(){
         +'<span><b>'+comReb.length+'</b> de '+L.length+' com rebate</span>'
         +'<span>rebate médio <b>'+fP(medio)+'</b>'+(medioRs!==null?' ('+fR(medioRs)+'/venda)':'')+'</span>'
         +'<button type="button" onclick="prmKpi(\'programada\')"><b>'+progs+'</b> programadas</button>'
-        +'<span><b>'+L.filter(function(o){ return o.pix; }).length+'</b> Pix 100% ML</span>'
+        +'<button type="button" onclick="prmKpi(\'pix\')"><b>'+L.filter(function(o){ return o.pix; }).length+'</b> Pix 100% ML</button>'
         +'<button type="button" onclick="prmKpi(\'semPromo\')"><b>'+L.filter(function(o){ return !o.ativa; }).length+'</b> sem promoção</button>'
       +'</div>';
   }
@@ -14979,8 +14983,13 @@ var HubMC=(function(){
     if(o.cheioComOferta) s.push('<span class="prm-chip prm-chip-amb">preço cheio · oferta esperando</span>');
     if(o.semRebMelhor) s.push('<span class="prm-chip prm-chip-amb">sem rebate · há opção melhor</span>');
     if(o.programadas.length) s.push('<span class="prm-chip prm-st-programada">⚡ '+esc(validade(o.programadas[0]))+'</span>');
-    if(o.pix) s.push('<span class="prm-chip prm-chip-pix">'+fP(o.pix.meli_pct,0)+' no Pix</span>');
     return s.join('');
+  }
+  function celPix(px, n, tot){
+    if(!px) return '<span class="prm-cinza">—</span>';
+    return '<span class="prm-chip prm-chip-pix">'+fP(px.meli_pct,0)+' no Pix</span>'
+      +(px.fimEf?'<small>até '+diaBR(px.fimEf)+'</small>':'')
+      +(tot>1&&n<tot?'<small>'+n+' de '+tot+' anúncios</small>':'');
   }
   function celAtiva(o){
     var A=o.ativa;
@@ -14997,11 +15006,12 @@ var HubMC=(function(){
       +'<td data-rot="Preço" class="prm-r">'+(A?fR(A.preco)+'<small>'+fR(o.preco_cheio)+' · −'+fP(o.descPct,0)+'</small>':fR(o.preco_cheio)+'<small>preço cheio</small>')+'</td>'
       +'<td data-rot="ML banca" class="prm-r">'+(o.rebate>0?'<b class="prm-pos">'+fR(o.rebate)+'</b><small>'+fP(o.rebatePct)+'</small>':'<span class="prm-cinza">—</span>')+'</td>'
       +'<td data-rot="Você recebe" class="prm-r">'+(o.recebe!==null?fR(o.recebe):fR(o.preco_cheio))+'<small>por venda</small></td>'
+      +'<td data-rot="Pix 100% ML" class="prm-r">'+celPix(o.pix)+'</td>'
       +'<td data-rot="M.C." class="prm-r">'+mcCel(o.mcPromo,o.mcHub)+'</td>'
       +'<td data-rot="Vendas/dia" class="prm-r">'+(o.vendaDia>0?o.vendaDia.toFixed(1).replace('.',','):'<span class="prm-cinza">0</span>')+'</td>'
       +'<td data-rot="Ofertas" class="prm-r">'+(o.ofertas.length?o.ofertas.length:'—')+(o.ganhoMes>=0.5?'<small class="prm-pos">+'+fR0(o.ganhoMes)+'/mês</small>':'')+'</td>'
       +'</tr>'
-      +(ab?'<tr class="prm-gav-linha"><td colspan="8">'+gaveta(o)+'</td></tr>':'');
+      +(ab?'<tr class="prm-gav-linha"><td colspan="9">'+gaveta(o)+'</td></tr>':'');
   }
   function pintarTabela(c){
     var G=ordenarG(porSku(filtrar(c)));
@@ -15017,6 +15027,7 @@ var HubMC=(function(){
         +'<td data-rot="Preço" class="prm-r">'+(g.principal.ativa?fR(g.principal.ativa.preco):fR(g.preco_cheio))+'<small>'+(g.principal.ativa?fR(g.preco_cheio)+' · −'+fP(g.descPct,0):'preço cheio')+'</small></td>'
         +'<td data-rot="ML banca" class="prm-r">'+(g.rebate>0?'<b class="prm-pos">'+fR(g.rebate)+'</b><small>maior entre eles</small>':'<span class="prm-cinza">—</span>')+'</td>'
         +'<td data-rot="Você recebe" class="prm-r">'+fR(g.recebe!==null?g.recebe:g.preco_cheio)+'<small>por venda</small></td>'
+        +'<td data-rot="Pix 100% ML" class="prm-r">'+celPix(g.itens.map(function(o){ return o.pix; }).filter(Boolean).sort(function(a,b){ return b.meli_pct-a.meli_pct; })[0]||null, g.itens.filter(function(o){ return o.pix; }).length, g.itens.length)+'</td>'
         +'<td data-rot="M.C." class="prm-r">'+mcCel(g.mcPromo,g.mcHub)+'</td>'
         +'<td data-rot="Vendas/dia" class="prm-r">'+(g.vendaDia>0?g.vendaDia.toFixed(1).replace('.',','):'<span class="prm-cinza">0</span>')+'</td>'
         +'<td data-rot="Ofertas" class="prm-r">'+(g.ofertas||'—')+(g.ganhoMes>=0.5?'<small class="prm-pos">+'+fR0(g.ganhoMes)+'/mês</small>':'')+'</td>'
@@ -15027,6 +15038,7 @@ var HubMC=(function(){
       +th('Anúncio','sku')+'<th>Promoção ativa</th>'+th('Preço','preco_cheio','Preço que o comprador vê; embaixo, o preço cheio e o desconto','prm-r')
       +th('ML banca','rebate','Rebate por venda: parte do desconto que o ML paga, volta como tarifa menor','prm-r')
       +th('Você recebe','recebe','Preço da promoção + rebate do ML, por venda','prm-r')
+      +th('Pix 100% ML','pixPct','Desconto só no Pix, todo bancado pelo ML: não custa nada para você','prm-r')
       +th('M.C.','mcPromo','M.C. no preço da promoção, com a conta do Hub de Precificação','prm-r')
       +th('Vendas/dia','vendaDia','Média dos últimos 30 dias','prm-r')+th('Ofertas','ganhoMes','Ofertas com rebate disponíveis; embaixo, quanto a melhor delas vale no mês','prm-r')
       +'</tr></thead><tbody class="hub-tbody">'+corpo+'</tbody></table></div>';
