@@ -14750,10 +14750,11 @@ var HubMC=(function(){
       sbTodas(function(a,b){ return sbP('skus','sku,marca').eq('conta',CONTA).order('sku',{ascending:true}).range(a,b); }, 'promo/marcas'),
       sb.from('ml_promocoes').select('promotion_id,fim').eq('conta',CONTA).neq('tipo','SELLER_COUPON_CAMPAIGN'),
       sb.from('ml_promo_sync').select('*').eq('conta',CONTA).limit(1),
-      sbTodas(function(a,b){ return sbP('ml_vendas','item_id,data,unidades').eq('conta',CONTA).gte('data',d30).order('data',{ascending:false}).order('item_id',{ascending:true}).range(a,b); }, 'promo/vendas30'),
-      sbTodas(function(a,b){ return sbP('ml_descontos_dia','data,item_id,sku,rebate,ped_rebate,pedidos').eq('conta',CONTA).gte('data',dReb).order('data',{ascending:false}).order('item_id',{ascending:true}).range(a,b); }, 'promo/rebate')
+      sbTodas(function(a,b){ return sbP('ml_vendas','item_id,data,unidades').eq('conta',CONTA).gte('data',d30).order('data',{ascending:false}).order('item_id',{ascending:true}).range(a,b); }, 'promo/vendas30')
     ]);
-    var e=r.find(function(x){ return x && x.error; }); if(e) throw e.error;
+    // só ofertas e anúncios são indispensáveis; o resto, se falhar, some sem derrubar a aba
+    if(r[0].error) throw r[0].error; if(r[1].error) throw r[1].error;
+    [2,3,4,5].forEach(function(i){ if(r[i] && r[i].error){ console.warn('[Promoções] leitura '+i, r[i].error); r[i]={data:[]}; } });
     var mapa={}; (r[2].data||[]).forEach(function(x){ if(x.marca) mapa[x.sku]=x.marca; });
     var fimDe={}; (r[3].data||[]).forEach(function(x){ fimDe[x.promotion_id]=x.fim; });
     // vendas por dia de cada anúncio, nos últimos 30 dias (dias com e sem venda)
@@ -14772,7 +14773,7 @@ var HubMC=(function(){
     }
     var linhas=prmMontar(r[1].data||[], r[0].data||[], mapa, fimDe, mcDe, vendaDia);
     var marcas=Array.from(new Set(Object.keys(mapa).map(function(k){ return mapa[k]; }))).sort(function(a,b){ return a.localeCompare(b,'pt-BR'); });
-    return { linhas:linhas, marcas:marcas, mapa:mapa, sync:(r[4].data&&r[4].data[0])||null, rebate:r[6].data||[], mc:mcEstado, mcOk:mcOk, hoje:hoje, m0:m0 };
+    return { linhas:linhas, marcas:marcas, mapa:mapa, sync:(r[4].data&&r[4].data[0])||null, rebate:null, rebDe:dReb, mc:mcEstado, mcOk:mcOk, hoje:hoje, m0:m0 };
   }
 
   /* ── filtros ── */
@@ -14828,7 +14829,10 @@ var HubMC=(function(){
       +k('vence','Vencem em até 3 dias', String(vence.length), vence.length?(semFila?'<b class="prm-neg">'+semFila+' sem nada na fila</b> · voltam ao preço cheio':'todos têm outra na fila'):'nenhuma', semFila?'prm-kpi-alerta':'')
       +k('cheio','No preço cheio com oferta', String(cheio), cheio?'têm oferta com rebate esperando':'nenhum', '')
       +k('semRebMelhor','Sem rebate, com opção melhor', String(semRebM), semRebM?'promoção ativa sem rebate e oferta com rebate disponível':'nenhum', '')
-      +'<button type="button" class="prm-kpi prm-kpi-reb" onclick="prmRebate(true)"><span class="prm-kpi-l">Rebate pago pelo ML</span><b class="prm-pos">'+fR0(reb.d30)+'</b><span class="prm-kpi-d">últimos 30 dias · '+reb.rotAnt+' '+fR0(reb.mesAnt)+' · ver detalhe</span></button>'
+      +'<button type="button" class="prm-kpi prm-kpi-reb" onclick="prmRebate(true)"><span class="prm-kpi-l">Rebate pago pelo ML</span>'
+        +(reb ? '<b class="prm-pos">'+fR0(reb.d30)+'</b><span class="prm-kpi-d">últimos 30 dias · '+reb.rotAnt+' '+fR0(reb.mesAnt)+' · ver detalhe</span>'
+              : c.rebErro ? '<b class="prm-cinza">—</b><span class="prm-kpi-d">não consegui ler agora · tente o ↻</span>'
+              : '<b class="prm-cinza">…</b><span class="prm-kpi-d">somando os pedidos…</span>')+'</button>'
       +'</div>'
       +'<div class="prm-resumo">'
         +'<span><b>'+comReb.length+'</b> de '+L.length+' com rebate</span>'
@@ -14903,7 +14907,21 @@ var HubMC=(function(){
   /* Rebate pago pelo ML (item 16) */
   var MESES=['jan','fev','mar','abr','mai','jun','jul','ago','set','out','nov','dez'];
   function rotMes(ym){ return MESES[+ym.slice(5,7)-1]+'/'+ym.slice(2,4); }
+  /* O rebate vem da view ml_descontos_dia, que é pesada (soma pedido a pedido).
+     Lida numa chamada só (RPC ml_rebate_dia) e DEPOIS da tela pronta: se ela
+     demorar ou falhar, só o quadro do rebate fica sem número. */
+  async function carregarRebate(c){
+    if(c.rebate || c.rebLendo) return; c.rebLendo=true;
+    try{
+      var r=await sb.rpc('ml_rebate_dia', {p_conta:CONTA, p_de:c.rebDe});
+      if(r.error) throw r.error;
+      c.rebate=r.data||[]; c._reb=null;
+    }catch(e){ console.warn('[Promoções] rebate', e); c.rebErro=(e&&e.message)||String(e); }
+    c.rebLendo=false;
+    if(_p.dados===c){ pintarTopo(); var rd=document.getElementById('prm-rodape'); if(rd) rd.innerHTML=pintarRebate(c)+rodape(); }
+  }
   function rebateResumo(c){
+    if(!c.rebate) return null;
     if(c._reb) return c._reb;
     var porMes={}, mesAtual=c.hoje.slice(0,7);
     var dAnt=new Date(Date.UTC(+mesAtual.slice(0,4), +mesAtual.slice(5,7)-2, 1)).toISOString().slice(0,7);
@@ -14912,9 +14930,11 @@ var HubMC=(function(){
     return (c._reb={ porMes:porMes, d30:d30, mesAtual:(porMes[mesAtual]||{}).rebate||0, mesAnt:(porMes[dAnt]||{}).rebate||0, rotAnt:rotMes(dAnt), atual:mesAtual, ant:dAnt });
   }
   function pintarRebate(c){
-    var R=rebateResumo(c), meses=Object.keys(R.porMes).sort();
+    var R=rebateResumo(c);
     var cab='<button type="button" class="prm-sec-cab" onclick="prmRebate()"><span class="sec-title" style="margin:0">Rebate pago pelo ML</span><span class="prm-sec-sub">o que o ML de fato devolveu nas tarifas, venda a venda</span><span class="prm-seta">'+(_p.rebAberto?'▾':'▸')+'</span></button>';
     if(!_p.rebAberto) return '<div class="prm-sec" id="prm-reb">'+cab+'</div>';
+    if(!R) return '<div class="prm-sec" id="prm-reb">'+cab+'<p class="prm-nota">'+(c.rebErro?'Não consegui ler o rebate agora ('+esc(c.rebErro)+'). Clique em ↻ Ler do ML para tentar de novo.':'Somando o rebate pedido a pedido…')+'</p></div>';
+    var meses=Object.keys(R.porMes).sort();
     var max=Math.max.apply(null, meses.map(function(m){ return R.porMes[m].rebate; }).concat([1]));
     var barras='<div class="prm-barras">'+meses.map(function(m){ var o=R.porMes[m], h=Math.max(2, 100*o.rebate/max);
       return '<div class="prm-barra'+(m===R.atual?' atual':'')+'" title="'+rotMes(m)+': '+fR(o.rebate)+' em '+o.ped.toLocaleString('pt-BR')+' pedidos com rebate de '+o.pedidos.toLocaleString('pt-BR')+'"><b>'+fR0(o.rebate)+'</b><i style="height:'+h.toFixed(0)+'%"></i><span>'+rotMes(m)+(m===R.atual?'*':'')+'</span><small>'+(o.pedidos?Math.round(100*o.ped/o.pedidos)+'% dos pedidos':'')+'</small></div>'; }).join('')+'</div>';
@@ -15087,8 +15107,8 @@ var HubMC=(function(){
       sbTodas(function(a,b){ return sbP('ml_vendas','data,unidades').eq('conta',CONTA).eq('item_id',item).gte('data',d60).order('data',{ascending:true}).range(a,b); }, 'promo/histVendas'),
       sbTodas(function(a,b){ return sbP('ml_descontos_dia','data,rebate,ped_rebate').eq('conta',CONTA).eq('item_id',item).gte('data',d60).order('data',{ascending:true}).range(a,b); }, 'promo/histReb')
     ]);
-    var e=r.find(function(x){ return x && x.error; }); if(e) throw e.error;
-    return { anuncios:r[0].data||[], vendas:r[1].data||[], reb:r[2].data||[] };
+    if(r[0].error) throw r[0].error;
+    return { anuncios:r[0].data||[], vendas:(r[1].error?[]:r[1].data)||[], reb:(r[2].error?[]:r[2].data)||[] };
   }
   function historico(h){
     if(h.erro) return '<p class="prm-nota">Não consegui ler o histórico: '+esc(h.erro)+'</p>';
@@ -15169,6 +15189,7 @@ var HubMC=(function(){
     var t=document.getElementById('prm-tabela'); if(t) t.innerHTML=pintarTabela(c);
     var r=document.getElementById('prm-rodape'); if(r) r.innerHTML=pintarRebate(c)+rodape();
     carregarHistAbertos();
+    carregarRebate(c);
   }
   function rodape(){
     return '<p class="fin-note prm-rodape-txt"><strong>Rebate</strong> é a parte do desconto que o Mercado Livre banca: volta como tarifa menor. '
