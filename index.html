@@ -1492,9 +1492,9 @@ td[contenteditable]:focus::after { display:none; }
       </div>
 
       <!-- LANÇAMENTOS — espelho do quadro Cronograma Comercial do Trello (28/09). -->
-      <!-- CUPONS — campanhas (ml_promocoes) + quem pagou (ml_descontos_dia). v2 14/10. -->
+      <!-- CUPONS v3 — mês (ml_cupons_agg), campanhas (ml_promocoes + fotos), seguidores (ml_seguidores_dia). 01/12. -->
       <div id="op-section-cupons" style="display:none">
-        <div class="page-subtitle" style="margin-top:0">Suas campanhas de cupom num lugar só (ativas, agendadas, orçamento e ritmo) e quem pagou cada desconto: você ou o Mercado Livre.</div>
+        <div class="page-subtitle" style="margin-top:0">Quanto os cupons custaram e trouxeram em cada mês, o que cada campanha gastou, seus seguidores e que marca está sem campanha de carrinho ou de seguidores.</div>
         <div id="cup-corpo"></div>
         <div id="cup-marcas"></div>
         <div id="cup-semanas"></div>
@@ -13882,31 +13882,37 @@ window.finAbrirSku=function(chave){
 
 <script>
 /* ═══════════════════════════════════════════════════════════════════════════
-   CUPONS — Catálogo → Cupons (v2, 14/10/2026). SÓ LEITURA do Mercado Livre.
+   CUPONS v3 — Catálogo → Cupons (01/12/2026). SÓ LEITURA do Mercado Livre.
 
-   1. CAMPANHAS DE CUPOM — o painel de controle que a Central de marketing não
-      dá: o que está ativo, agendado e encerrado, separado por objetivo
-      (carrinho abandonado, novos seguidores, outro). Para cada campanha:
-      %, compra mínima, desconto máximo, orçamento usado, cupons usados, gasto
-      médio por uso, ritmo de gasto e até quando o orçamento dura.
-        Fonte: ml_promocoes (o ml-descontos lê /seller-promotions de hora em
-        hora) + ml_cupom_campanha_dia (foto diária, para o ritmo).
-        Objetivo: cupom_objetivo (marcado aqui na tela). Sem marcação, o nome
-        sugere ("carrinho…", "seguidor…") e a tela diz que é pelo nome.
-   2. QUEM PAGOU — o que sai do seu bolso (cupom 5% das campanhas e cupom Pix
-      seu) e o que o ML banca (cupom do ML e rebate), que não mexe na margem.
-   3. SEMANA A SEMANA e POR SKU.
+   1. O MÊS — escolha o mês (o atual vai até hoje) e veja quanto os cupons
+      custaram, quantos pedidos e quanto faturamento vieram com cupom, o custo
+      por pedido e o cupom bancado pelo ML. O mês atual compara com os mesmos
+      dias do mês anterior e projeta o fechamento; mês fechado compara com o
+      anterior inteiro. Gráfico mês a mês desde o começo dos dados.
+        Fonte: função ml_cupons_agg (soma no banco: mês × SKU) — rápida, sem
+        risco de timeout.
+   2. CAMPANHAS NO MÊS — fechamento de cada campanha no mês: cupons usados,
+      gasto, gasto por uso, ticket médio. Separado por objetivo (carrinho
+      abandonado = remarketing, novos seguidores, outro).
+        O gasto do mês vem das fotos diárias (ml_cupom_campanha_dia, desde
+        14/10). Antes disso, ou sem foto, é proporcional aos dias (≈).
+   3. SUA PÁGINA — seguidores de cada loja oficial, 1 foto por dia
+      (ml_seguidores_dia, função ml-seguidores), novos seguidores e custo por
+      novo seguidor; cobertura: que marca está sem campanha ativa de carrinho
+      ou de seguidores.
+   4. Campanhas ativas/agendadas (cartões), por marca, semana a semana, por SKU.
 
-   Fonte das vendas: ml_descontos_dia (pedido × anúncio, de /orders/{id}/discounts).
    Nada daqui altera M.C. ou MPA — a fórmula continua uma só.
    ═══════════════════════════════════════════════════════════════════════════ */
 (function CuponsModule(){
-  var CONTA='Logbox', DIA=86400000;
+  var CONTA='Logbox', DIA=86400000, BRT=3*3600000;
   var OBJ=[['carrinho','Carrinho abandonado'],['seguidores','Novos seguidores'],['outro','Outro']];
   var OBJ_NOME={carrinho:'Carrinho abandonado', seguidores:'Novos seguidores', outro:'Outro', '':'Sem objetivo marcado'};
+  var OBJ_CURTO={carrinho:'Remarketing (carrinho)', seguidores:'Seguidores', outro:'Outro', '':'Sem objetivo'};
   var PCT_PLANEJADO={carrinho:5, seguidores:5};   // o que o Ale quer manter nesses cupons
-  var VENCE_DIAS=3, ORC_ALERTA=0.9;
-  var _cup={ dias:30, busca:'', ordem:'cuponsSeus', desc:true, dados:null, carregando:false, encerradas:false, marca:'todas' };
+  var VENCE_DIAS=3, ORC_ALERTA=0.9, MESES_HIST=5, SEMANAS=12;
+  var MES_NOME=['jan','fev','mar','abr','mai','jun','jul','ago','set','out','nov','dez'];
+  var _cup={ mes:null, busca:'', ordem:'cuponsSeus', desc:true, dados:null, carregando:false, encerradas:false, marca:'todas' };
   var SEM_MARCA='(sem marca)';
 
   function esc(t){ return String(t==null?'':t).replace(/[&<>"']/g,function(c){
@@ -13914,17 +13920,30 @@ window.finAbrirSku=function(chave){
   function fR(v){ return (v===null||v===undefined||!isFinite(v)) ? '—'
     : 'R$ '+Number(v).toLocaleString('pt-BR',{minimumFractionDigits:2,maximumFractionDigits:2}); }
   function fR0(v){ return (v===null||v===undefined||!isFinite(v)) ? '—' : 'R$ '+Math.round(v).toLocaleString('pt-BR'); }
+  function fRk(v){ if(v===null||v===undefined||!isFinite(v)) return '—'; var a=Math.abs(v);
+    return a>=1e6 ? 'R$ '+(v/1e6).toFixed(2).replace('.',',')+' mi' : a>=1e4 ? 'R$ '+(v/1e3).toFixed(1).replace('.',',')+' mil' : fR0(v); }
   function fN(v){ return (Number(v)||0).toLocaleString('pt-BR'); }
   function fP(v,c){ return (v===null||v===undefined||!isFinite(v)) ? '—'
     : (v*100).toFixed(c===undefined?1:c).replace('.',',')+'%'; }
+  // parte da receita: 2 casas (cupom costuma ficar entre 0,5% e 2% da receita)
   function fPP(v){ return (v===null||v===undefined||!isFinite(v)) ? '—'
-    : (v*100).toFixed(2).replace('.',',')+' p.p.'; }
+    : (v*100).toFixed(2).replace('.',',')+'%'; }
   function diaISO(d){ return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0'); }
   function dataBR(iso){ return iso ? String(iso).slice(0,10).split('-').reverse().join('/') : '—'; }
   // Data/hora do ML (UTC) no dia de Brasília: fim 2026-10-28T02:59:59Z = 27/10.
-  function diaBR(iso){ if(!iso) return '—'; var d=new Date(new Date(iso).getTime()-3*3600000);
+  function diaBR(iso){ if(!iso) return '—'; var d=new Date(new Date(iso).getTime()-BRT);
     return String(d.getUTCDate()).padStart(2,'0')+'/'+String(d.getUTCMonth()+1).padStart(2,'0'); }
   function num(v){ return (v===null||v===undefined||v===''||!isFinite(Number(v))) ? null : Number(v); }
+  function t(iso){ return iso ? new Date(iso).getTime() : null; }
+
+  /* ── Mês (Brasília) ─────────────────────────────────────────────────────── */
+  function mesDe(agora){ var d=new Date(agora.getTime()-BRT); return d.getUTCFullYear()+'-'+String(d.getUTCMonth()+1).padStart(2,'0'); }
+  function mesSoma(m, n){ var a=+m.slice(0,4), b=+m.slice(5,7)-1+n; var d=new Date(Date.UTC(a,b,1)); return d.getUTCFullYear()+'-'+String(d.getUTCMonth()+1).padStart(2,'0'); }
+  // Instante em que o mês começa em Brasília (00:00 BRT = 03:00Z).
+  function inicioMes(m){ return Date.UTC(+m.slice(0,4), +m.slice(5,7)-1, 1)+BRT; }
+  function diasNoMes(m){ return new Date(Date.UTC(+m.slice(0,4), +m.slice(5,7), 0)).getUTCDate(); }
+  function nomeMes(m, longo){ var s=MES_NOME[+m.slice(5,7)-1]; return longo ? s+'/'+m.slice(2,4) : s; }
+  function diaDoMes(agora){ return new Date(agora.getTime()-BRT).getUTCDate(); }
 
   /* ── Campanhas: funções puras (o teste confere) ─────────────────────────── */
   function cupObjetivo(k, marcados){
@@ -13936,24 +13955,21 @@ window.finAbrirSku=function(chave){
     return { obj:'', pelo:null };
   }
   function cupStatus(k, agora){
-    var t=agora.getTime(), fim=k.fim?new Date(k.fim).getTime():null, ini=k.inicio?new Date(k.inicio).getTime():null;
-    if(k.status==='finished' || (fim!==null && fim<=t)) return { st:'encerrada', dias:null };
-    if(ini!==null && ini>t) return { st:'agendada', dias:diasCal(agora, k.inicio) };
+    var tt=agora.getTime(), fim=t(k.fim), ini=t(k.inicio);
+    if(k.status==='finished' || (fim!==null && fim<=tt)) return { st:'encerrada', dias:null };
+    if(ini!==null && ini>tt) return { st:'agendada', dias:diasCal(agora, k.inicio) };
     return { st:'ativa', dias: fim!==null ? diasCal(agora, k.fim) : null };   // 0 = termina hoje
   }
-  /* ── Marcas ───────────────────────────────────────────────────────────────
-     Venda: a marca do SKU (skus.marca, aba Catálogo → Marcas). SKU de cor
-     (ex.: XC-BRQ-KART-1-VM) sem cadastro herda a marca do SKU pai.
-     Campanha: a marca escolhida na tela (cupom_objetivo.marca); sem escolha,
-     o nome sugere (TK, VLL, BC, TM ou o nome da marca). */
+  /* Marcas — venda: skus.marca (SKU de cor herda do pai). Campanha: a marca
+     escolhida na tela (cupom_objetivo.marca); sem escolha, o nome sugere. */
   function cupMarcaSku(sku, mapa){
     if(!sku || !mapa) return null;
     if(mapa[sku]) return mapa[sku];
     var pai=String(sku).replace(/-[A-Z]{2}$/,'');
     return (pai!==sku && mapa[pai]) || null;
   }
-  var APELIDO=[[/\bTK\b|tib ?kids/i,'tibkids'],[/\bVLL\b|variall/i,'variall'],[/\bBC\b|boyu/i,'boyucell'],[/\bTM\b|thametal/i,'thametal']];
-  function normM(x){ return String(x||'').toLowerCase().replace(/[^a-z0-9]/g,''); }
+  var APELIDO=[[/\bTK\b|tib ?kids/i,'tibkids'],[/\bVLL\b|\bVA\b|variall/i,'variall'],[/\bBC\b|boyu/i,'boyucell'],[/\bTM\b|thametal/i,'thametal']];
+  function normM(x){ return String(x||'').normalize('NFD').replace(/[̀-ͯ]/g,'').toLowerCase().replace(/[^a-z0-9]/g,''); }
   function cupMarcaCampanha(k, escolhidas, marcas){
     var m=escolhidas && escolhidas[k.promotion_id];
     if(m) return { marca:m, pelo:'marcado' };
@@ -13965,138 +13981,178 @@ window.finAbrirSku=function(chave){
     }
     return { marca:null, pelo:null };
   }
-  // Dias de calendário (Brasília) entre agora e a data: 0 = hoje, 1 = amanhã.
   function diasCal(agora, iso){
-    var a=new Date(agora.getTime()-3*3600000), b=new Date(new Date(iso).getTime()-3*3600000);
+    var a=new Date(agora.getTime()-BRT), b=new Date(new Date(iso).getTime()-BRT);
     return Math.round((Date.UTC(b.getUTCFullYear(),b.getUTCMonth(),b.getUTCDate())-Date.UTC(a.getUTCFullYear(),a.getUTCMonth(),a.getUTCDate()))/DIA);
   }
   function gastoDe(o){ var orc=num(o.orcamento), r=num(o.orcamento_restante); return (orc!==null && orc>0 && r!==null) ? Math.max(0,orc-r) : null; }
-  /* Ritmo de gasto: pelas fotos diárias dos últimos 7 dias; sem foto antiga
-     o bastante, média desde o início da campanha. */
   function cupRitmo(k, fotos, agora){
     var gNow=gastoDe(k), uNow=num(k.cupons_usados);
     if(gNow===null && uNow===null) return null;
-    var t=agora.getTime(), lim=t-7.5*DIA;
+    var tt=agora.getTime(), lim=tt-7.5*DIA;
     var fs=(fotos||[]).filter(function(f){ return f.promotion_id===k.promotion_id && f.lido_em; })
-      .map(function(f){ return { t:new Date(f.lido_em).getTime(), g:gastoDe(f), u:num(f.cupons_usados) }; })
-      .filter(function(f){ return f.t>=lim && t-f.t>=0.9*DIA; })
+      .map(function(f){ return { t:t(f.lido_em), g:gastoDe(f), u:num(f.cupons_usados) }; })
+      .filter(function(f){ return f.t>=lim && tt-f.t>=0.9*DIA; })
       .sort(function(a,b){ return a.t-b.t; });
     if(fs.length){
-      var f=fs[0], d=(t-f.t)/DIA;
+      var f=fs[0], d=(tt-f.t)/DIA;
       return { porDia: (gNow!==null&&f.g!==null)?Math.max(0,gNow-f.g)/d:null, usosDia:(uNow!==null&&f.u!==null)?Math.max(0,uNow-f.u)/d:null,
                base:'últimos '+Math.round(d)+' dias' };
     }
-    var ini=k.inicio?new Date(k.inicio).getTime():null;
-    if(ini===null || ini>t) return null;
-    var dd=Math.max(1,(t-ini)/DIA);
+    var ini=t(k.inicio);
+    if(ini===null || ini>tt) return null;
+    var dd=Math.max(1,(tt-ini)/DIA);
     return { porDia: gNow!==null?gNow/dd:null, usosDia: uNow!==null?uNow/dd:null, base:'média desde o início' };
   }
-  /* Até quando o orçamento dura no ritmo atual. */
   function cupProjecao(k, ritmo, agora){
     var orc=num(k.orcamento), rest=num(k.orcamento_restante);
     if(!(orc>0) || rest===null || !ritmo || !(ritmo.porDia>0)) return null;
-    var t=agora.getTime(), fim=k.fim?new Date(k.fim).getTime():null;
-    var acaba=t+rest/ritmo.porDia*DIA;
+    var tt=agora.getTime(), fim=t(k.fim);
+    var acaba=tt+rest/ritmo.porDia*DIA;
     if(fim===null || acaba<fim) return { antes:true, quando:new Date(acaba).toISOString(), sobra:0 };
-    return { antes:false, quando:null, sobra:Math.max(0, rest-ritmo.porDia*(fim-t)/DIA) };
+    return { antes:false, quando:null, sobra:Math.max(0, rest-ritmo.porDia*(fim-tt)/DIA) };
   }
 
-  /* ── Vendas: soma da visão diária ───────────────────────────────────────── */
-  function cupAgregar(dias, i2sku, titDe){
-    var m={}, t=novo('Total');
-    function novo(k){ return {sku:k, titulo:(titDe&&titDe[k])||k, pedidos:0, receita:0, unidades:0,
-      pedPix:0, recPix:0, basePix:0, pix:0, pedCamp:0, camp:0, pedCml:0, cupomMl:0, outro:0,
-      pedReb:0, rebate:0, pedPagPix:0}; }
-    function somar(o,r){
-      o.pedidos+=+r.pedidos||0; o.receita+=+r.receita||0; o.unidades+=+r.unidades||0;
-      o.pedPix+=+r.ped_pix||0; o.recPix+=+r.rec_pix||0; o.basePix+=+r.base_pix||0; o.pix+=+r.cupom_pix||0;
-      o.pedCamp+=+r.ped_campanha||0; o.camp+=+r.cupom_campanha||0;
-      o.pedCml+=+r.ped_cupom_ml||0; o.cupomMl+=+r.cupom_ml||0; o.outro+=+r.cupom_seu_outro||0;
-      o.pedReb+=+r.ped_rebate||0; o.rebate+=+r.rebate||0; o.pedPagPix+=+r.ped_pag_pix||0;
-    }
-    (dias||[]).forEach(function(r){
-      var k=(i2sku&&i2sku[r.item_id]) || r.sku || ('item:'+r.item_id);
-      somar(m[k]||(m[k]=novo(k)), r); somar(t, r);
-    });
-    var linhas=Object.keys(m).map(function(k){ return derivar(m[k]); });
-    return { linhas:linhas, tot:derivar(t) };
+  /* Quanto a campanha tinha gastado (e quantos cupons) até o instante B.
+     Fotos diárias quando há; antes da primeira foto, reta entre o início
+     (zero) e a primeira foto (≈). Campanha que já terminou até B: o total. */
+  function cupAcumulado(k, fotos, B, agora){
+    var ini=t(k.inicio), fim=t(k.fim), tt=agora.getTime();
+    if(ini!==null && B<=ini) return { g:0, u:0, aprox:false };
+    var gNow=gastoDe(k)||0, uNow=num(k.cupons_usados)||0;
+    if((fim!==null && B>=fim) || B>=tt) return { g:gNow, u:uNow, aprox:false };
+    var fs=fotos||[], ult=null, prox=null;
+    for(var i=0;i<fs.length;i++){ var f=fs[i]; if(f._t<=B) ult=f; else { prox=f; break; } }
+    if(ult) return { g:ult._g, u:ult._u, aprox:false };
+    var tx=prox?prox._t:tt, gx=prox?prox._g:gNow, ux=prox?prox._u:uNow;
+    if(ini===null || tx<=ini) return { g:0, u:0, aprox:true };
+    var fr=Math.max(0,Math.min(1,(B-ini)/(tx-ini)));
+    return { g:gx*fr, u:ux*fr, aprox:true };
   }
-  function derivar(o){
-    o.pctPedPix  = o.pedidos>0 ? o.pedPix/o.pedidos : null;
-    o.pctRecPix  = o.receita>0 ? o.recPix/o.receita : null;
-    o.pixSobreRec= o.receita>0 ? o.pix/o.receita : null;      // quanto o Pix tira da receita (p.p.)
-    o.pixAplicado= o.basePix>0 ? o.pix/o.basePix : null;      // % médio do cupom Pix
-    o.pctPedCamp = o.pedidos>0 ? o.pedCamp/o.pedidos : null;
-    o.campSobreRec = o.receita>0 ? o.camp/o.receita : null;
-    o.campMedio  = o.pedCamp>0 ? o.camp/o.pedCamp : null;
-    o.pctPedCml  = o.pedidos>0 ? o.pedCml/o.pedidos : null;
-    o.rebatePct  = o.receita>0 ? o.rebate/o.receita : null;
-    o.pctPedReb  = o.pedidos>0 ? o.pedReb/o.pedidos : null;
-    o.cuponsSeus = o.pix+o.camp+o.outro;
-    o.cuponsSeusPct = o.receita>0 ? o.cuponsSeus/o.receita : null;
-    o.doML       = o.cupomMl+o.rebate;
-    o.pctPagPix  = o.pedidos>0 ? o.pedPagPix/o.pedidos : null;
-    return o;
+  // Gasto e usos da campanha na janela [A, B).
+  function cupNaJanela(k, fotos, A, B, agora){
+    var a=cupAcumulado(k, fotos, A, agora), b=cupAcumulado(k, fotos, B, agora);
+    return { gasto:Math.max(0,b.g-a.g), usos:Math.max(0,Math.round(b.u-a.u)), aprox:a.aprox||b.aprox };
   }
-  /* Semana a semana (segunda a domingo). */
-  function cupSemanas(dias){
+  function fotosPorCampanha(fotos){
     var m={};
-    (dias||[]).forEach(function(r){
-      var d=new Date(r.data+'T12:00:00'), seg=new Date(d.getTime()-((d.getDay()+6)%7)*DIA), k=diaISO(seg);
-      var o=m[k]||(m[k]={semana:k, pedidos:0, receita:0, pedCamp:0, camp:0, pedPix:0, pix:0, outro:0, cupomMl:0, pedCml:0, rebate:0, pedReb:0, recPix:0, basePix:0, pedPagPix:0, unidades:0});
-      o.pedidos+=+r.pedidos||0; o.receita+=+r.receita||0; o.pedCamp+=+r.ped_campanha||0; o.camp+=+r.cupom_campanha||0;
-      o.pedPix+=+r.ped_pix||0; o.pix+=+r.cupom_pix||0; o.outro+=+r.cupom_seu_outro||0; o.cupomMl+=+r.cupom_ml||0;
-      o.pedCml+=+r.ped_cupom_ml||0; o.rebate+=+r.rebate||0; o.pedReb+=+r.ped_rebate||0;
+    (fotos||[]).forEach(function(f){
+      if(!f.lido_em) return;
+      (m[f.promotion_id]||(m[f.promotion_id]=[])).push({ _t:t(f.lido_em), _g:gastoDe(f)||0, _u:num(f.cupons_usados)||0, data:f.data });
     });
-    return Object.keys(m).sort().reverse().map(function(k){ return derivar(m[k]); });
+    Object.keys(m).forEach(function(k){ m[k].sort(function(a,b){ return a._t-b._t; }); });
+    return m;
   }
 
-  async function cupLer(dias){
-    var agora=new Date(), hoje=diaISO(agora), de=diaISO(new Date(Date.now()-(dias-1)*DIA));
-    var corteCamp=new Date(Date.now()-45*DIA).toISOString(), corteFoto=diaISO(new Date(Date.now()-9*DIA));
-    var snap=await sb.from('ml_anuncios').select('data').eq('conta',CONTA).order('data',{ascending:false}).limit(1).single();
-    var snapDate=snap.data && snap.data.data;
+  /* ── Vendas: soma das linhas mês × SKU (ou semana × SKU) ────────────────── */
+  var CAMPOS=['pedidos','receita','ped_camp','rec_camp','camp','ped_pix','pix','outro','ped_cml','cupom_ml','rebate',
+    'ped_ate','receita_ate','ped_camp_ate','rec_camp_ate','camp_ate','pix_ate','outro_ate','cupom_ml_ate'];
+  function zero(k){ var o={chave:k}; CAMPOS.forEach(function(c){ o[c]=0; }); return o; }
+  function somar(o, r){ CAMPOS.forEach(function(c){ o[c]+=Number(r[c])||0; }); return o; }
+  function derivar(o, sufixo){
+    var s=sufixo||'', g=function(c){ return o[c+s]||0; };
+    var x={ pedidos:g('pedidos'), receita:g('receita'), pedCamp:g('ped_camp'), recCamp:g('rec_camp'), camp:g('camp'),
+      pix:g('pix'), outro:g('outro'), cupomMl:g('cupom_ml') };
+    x.pedPix=s?null:o.ped_pix; x.pedCml=s?null:o.ped_cml; x.rebate=s?null:o.rebate;
+    x.cuponsSeus=x.camp+x.pix+x.outro;
+    x.cuponsSeusPct=x.receita>0?x.cuponsSeus/x.receita:null;
+    x.pctPedCamp=x.pedidos>0?x.pedCamp/x.pedidos:null;
+    x.pctRecCamp=x.receita>0?x.recCamp/x.receita:null;
+    x.campMedio=x.pedCamp>0?x.camp/x.pedCamp:null;
+    x.ticketCamp=x.pedCamp>0?x.recCamp/x.pedCamp:null;
+    x.campSobreRecCamp=x.recCamp>0?x.camp/x.recCamp:null;
+    x.pctPedCml=(x.pedCml!==null&&x.pedidos>0)?x.pedCml/x.pedidos:null;
+    x.pixSobreRec=x.receita>0?x.pix/x.receita:null;
+    return x;
+  }
+  function agrupar(L, chave){
+    var m={}; (L||[]).forEach(function(r){ var k=chave(r); somar(m[k]||(m[k]=zero(k)), r); }); return m;
+  }
+  /* Resumo do mês: mês, comparação e projeção. Puro (o teste confere). */
+  function cupResumoMes(porMes, mes, mesAtual, agora){
+    var cur=porMes[mes]||zero(mes), ant=porMes[mesSoma(mes,-1)]||null;
+    var atual=mes===mesAtual, x=derivar(cur);
+    var base=null, rotBase='';
+    if(ant){
+      if(atual){ base=derivar(ant,'_ate'); rotBase='1–'+diaDoMes(agora)+'/'+nomeMes(mesSoma(mes,-1)); }
+      else { base=derivar(ant); rotBase=nomeMes(mesSoma(mes,-1),true); }
+    }
+    var proj=null;
+    if(atual){
+      var decorrido=(agora.getTime()-inicioMes(mes))/DIA, total=diasNoMes(mes);
+      if(decorrido>=1) proj={ fator: total/decorrido, seus:x.cuponsSeus*total/decorrido, receita:x.receita*total/decorrido, cupomMl:x.cupomMl*total/decorrido };
+      else proj={ fator:null, cedo:true };
+    }
+    return { mes:mes, atual:atual, x:x, base:base, rotBase:rotBase, proj:proj };
+  }
+  function delta(a, b){ return (a===null||b===null||!isFinite(a)||!isFinite(b)||b===0) ? null : a/b-1; }
+
+  async function rpcJson(nome, args){
+    var r=await sb.rpc(nome, args);
+    if(r.error) return { data:null, error:r.error };
+    var d=r.data; if(typeof d==='string'){ try{ d=JSON.parse(d); }catch(e){} }
+    return { data:Array.isArray(d)?d:[], error:null };
+  }
+
+  async function cupLer(){
+    var agora=new Date(), hoje=diaISO(agora), mesAtual=mesDe(agora);
+    var de=mesSoma(mesAtual,-MESES_HIST)+'-01';
+    var segIni=new Date(agora.getTime()-SEMANAS*7*DIA), segDe=diaISO(new Date(segIni.getTime()-((segIni.getDay()+6)%7)*DIA));
     var r=await Promise.all([
-      sbTodas(function(a,b){ return sbP('ml_descontos_dia','*').eq('conta',CONTA).gte('data',de).lte('data',hoje)
-        .order('data',{ascending:false}).order('item_id',{ascending:true}).range(a,b); }, 'cupons/dia'),
-      sbTodas(function(a,b){ return sbP('ml_anuncios','item_id,sku,titulo').eq('conta',CONTA).eq('data',snapDate||'2099-01-01')
-        .order('item_id',{ascending:true}).range(a,b); }, 'cupons/anuncios'),
+      rpcJson('ml_cupons_agg', {p_conta:CONTA, p_de:de, p_grao:'month', p_dia:diaDoMes(agora)}),
+      rpcJson('ml_cupons_agg', {p_conta:CONTA, p_de:segDe, p_grao:'week', p_dia:31}),
+      sbTodas(function(a,b){ return sbP('ml_anuncios_atual','item_id,sku,titulo').eq('conta',CONTA).order('item_id',{ascending:true}).range(a,b); }, 'cupons/anuncios'),
       sb.from('ml_promocoes').select('promotion_id,nome,status,inicio,fim,percentual_fixo,compra_minima,compra_maxima,orcamento,orcamento_restante,cupons_usados,usos_por_comprador,itens_total')
-        .eq('conta',CONTA).eq('tipo','SELLER_COUPON_CAMPAIGN').gte('fim',corteCamp).order('fim',{ascending:true}),
+        .eq('conta',CONTA).eq('tipo','SELLER_COUPON_CAMPAIGN').gte('fim',new Date(inicioMes(mesSoma(mesAtual,-MESES_HIST))).toISOString()).order('fim',{ascending:true}),
       sb.from('ml_descontos_sync').select('*').eq('conta',CONTA).limit(1),
       sb.from('ml_descontos').select('data').eq('conta',CONTA).order('data',{ascending:true}).limit(1),
-      sb.from('ml_cupom_campanha_dia').select('data,promotion_id,orcamento,orcamento_restante,cupons_usados,lido_em').gte('data',corteFoto).order('data',{ascending:true}),
+      sbTodas(function(a,b){ return sbP('ml_cupom_campanha_dia','data,promotion_id,orcamento,orcamento_restante,cupons_usados,lido_em').order('promotion_id',{ascending:true}).order('data',{ascending:true}).range(a,b); }, 'cupons/fotos'),
       sb.from('cupom_objetivo').select('promotion_id,objetivo,marca'),
-      sbTodas(function(a,b){ return sbP('skus','sku,marca').eq('conta',CONTA).order('sku',{ascending:true}).range(a,b); }, 'cupons/marcas')
+      sbTodas(function(a,b){ return sbP('skus','sku,marca').eq('conta',CONTA).order('sku',{ascending:true}).range(a,b); }, 'cupons/marcas'),
+      sbTodas(function(a,b){ return sbP('ml_seguidores_dia','data,official_store_id,loja,seguidores,lido_em').eq('conta',CONTA).order('official_store_id',{ascending:true}).order('data',{ascending:true}).range(a,b); }, 'cupons/seguidores')
     ]);
-    var e=r.find(function(x){ return x && x.error; });
-    if(e) throw e.error;
+    if(r[3].error) throw r[3].error;           // sem campanhas não há tela
     var i2sku={}, titDe={};
-    (r[1].data||[]).forEach(function(a){ var k=a.sku||('item:'+a.item_id); i2sku[a.item_id]=k; if(!titDe[k]) titDe[k]=a.titulo||k; });
+    (r[2].data||[]).forEach(function(a){ var k=a.sku||('item:'+a.item_id); i2sku[a.item_id]=k; if(!titDe[k]) titDe[k]=a.titulo||k; });
     var marcados={}, marcaCamp={};
-    (r[6].data||[]).forEach(function(o){ if(o.objetivo) marcados[o.promotion_id]=o.objetivo; if(o.marca) marcaCamp[o.promotion_id]=o.marca; });
-    var mapa={}; (r[7].data||[]).forEach(function(x){ if(x.marca) mapa[x.sku]=x.marca; });
+    ((r[7].data)||[]).forEach(function(o){ if(o.objetivo) marcados[o.promotion_id]=o.objetivo; if(o.marca) marcaCamp[o.promotion_id]=o.marca; });
+    var mapa={}; (r[8].data||[]).forEach(function(x){ if(x.marca) mapa[x.sku]=x.marca; });
     var marcas=Array.from(new Set(Object.keys(mapa).map(function(k){ return mapa[k]; }))).sort(function(a,b){ return a.localeCompare(b,'pt-BR'); });
-    var linhas=(r[0].data||[]).map(function(x){
-      var sku=i2sku[x.item_id] || x.sku || null;
-      return Object.assign({}, x, { _marca: cupMarcaSku(sku, mapa) || SEM_MARCA });
-    });
-    return recalcular({ de:de, ate:hoje, dias:dias, agora:agora, linhas:linhas, i2sku:i2sku, titDe:titDe, mapa:mapa, marcas:marcas,
-             campanhas:r[2].data||[], fotos:r[5].data||[], marcados:marcados, marcaCamp:marcaCamp,
-             sync:(r[3].data&&r[3].data[0])||null, inicioDados:(r[4].data&&r[4].data[0]&&r[4].data[0].data)||null });
+    function prep(L){ return (L||[]).map(function(x){
+      var sku=x.sku; if(/^item:/.test(sku)) sku=i2sku[sku.slice(5)]||sku;
+      return Object.assign({}, x, { sku:sku, per:String(x.per).slice(0,10), _marca:cupMarcaSku(sku, mapa)||SEM_MARCA });
+    }); }
+    var c={ agora:agora, hoje:hoje, mesAtual:mesAtual, de:de, i2sku:i2sku, titDe:titDe, mapa:mapa, marcas:marcas,
+      mesRows:prep(r[0].data), erroMes:r[0].error, semRows:prep(r[1].data), erroSem:r[1].error,
+      campanhas:r[3].data||[], fotos:r[6].data||[], fotosDe:fotosPorCampanha(r[6].data), erroFotos:r[6].error,
+      marcados:marcados, marcaCamp:marcaCamp,
+      sync:(r[4].data&&r[4].data[0])||null, inicioDados:(r[5].data&&r[5].data[0]&&r[5].data[0].data)||null,
+      seg:r[9].data||[], erroSeg:r[9].error };
+    c.meses=Array.from(new Set(c.mesRows.map(function(x){ return x.per.slice(0,7); }))).sort();
+    if(c.meses.indexOf(mesAtual)<0) c.meses.push(mesAtual);
+    // Nos 2 primeiros dias o mês atual ainda não diz nada: abre no mês que acabou de fechar.
+    if(!_cup.mes || c.meses.indexOf(_cup.mes)<0) _cup.mes=(diaDoMes(agora)<=2 && c.meses.indexOf(mesSoma(mesAtual,-1))>=0) ? mesSoma(mesAtual,-1) : mesAtual;
+    return recalcular(c);
   }
-  /* Aplica o filtro de marca às vendas (cartões, semanas, SKUs) e soma por marca. */
+  /* Aplica o filtro de marca e o mês escolhido. */
   function recalcular(c){
     var f=_cup.marca;
     if(f!=='todas' && f!==SEM_MARCA && c.marcas.indexOf(f)<0) f=_cup.marca='todas';
-    var L= f==='todas' ? c.linhas : c.linhas.filter(function(x){ return x._marca===f; });
-    c.ag=cupAgregar(L, c.i2sku, c.titDe);
-    c.ag.linhas.forEach(function(o){ o.marca=cupMarcaSku(o.sku, c.mapa); });
-    c.semanas=cupSemanas(L);
-    var por={};
-    c.linhas.forEach(function(x){ (por[x._marca]||(por[x._marca]=[])).push(x); });
-    c.porMarca=Object.keys(por).map(function(m){ var a=cupAgregar(por[m], c.i2sku, c.titDe).tot; a.marca=m; return a; })
+    var passa=function(x){ return f==='todas' || x._marca===f; };
+    var M=c.mesRows.filter(passa);
+    c.porMes=agrupar(M, function(x){ return x.per.slice(0,7); });
+    c.resumo=cupResumoMes(c.porMes, _cup.mes, c.mesAtual, c.agora);
+    var doMes=M.filter(function(x){ return x.per.slice(0,7)===_cup.mes; });
+    var porSku=agrupar(doMes, function(x){ return x.sku; });
+    c.skus=Object.keys(porSku).map(function(k){ var o=derivar(porSku[k]); o.sku=k; o.titulo=c.titDe[k]||k; o.marca=cupMarcaSku(k,c.mapa); return o; });
+    var todosMes=c.mesRows.filter(function(x){ return x.per.slice(0,7)===_cup.mes; });
+    var antMes=c.mesRows.filter(function(x){ return x.per.slice(0,7)===mesSoma(_cup.mes,-1); });
+    var pm=agrupar(todosMes, function(x){ return x._marca; }), pa=agrupar(antMes, function(x){ return x._marca; });
+    var atual=_cup.mes===c.mesAtual;
+    c.porMarca=Object.keys(pm).map(function(m){ var o=derivar(pm[m]); o.marca=m; o.ant=pa[m]?derivar(pa[m], atual?'_ate':''):null; return o; })
       .sort(function(a,b){ return (a.marca===SEM_MARCA)-(b.marca===SEM_MARCA) || b.cuponsSeus-a.cuponsSeus; });
+    var ps=agrupar(c.semRows.filter(passa), function(x){ return x.per; });
+    c.semanas=Object.keys(ps).sort().reverse().map(function(k){ var o=derivar(ps[k]); o.semana=k; return o; });
     return c;
   }
   function marcaDaCampanha(k, c){ return cupMarcaCampanha(k, c.marcaCamp, c.marcas); }
@@ -14105,9 +14161,241 @@ window.finAbrirSku=function(chave){
     var m=marcaDaCampanha(k,c).marca;
     return _cup.marca===SEM_MARCA ? !m : m===_cup.marca;
   }
+  /* Campanhas no mês: o que cada uma gastou e quantos cupons dentro do mês. */
+  function cupCampanhasNoMes(c, mes){
+    var A=inicioMes(mes), B=inicioMes(mesSoma(mes,1));
+    return c.campanhas.filter(function(k){ var ini=t(k.inicio), fim=t(k.fim); return (ini===null||ini<B) && (fim===null||fim>A) && (ini===null||ini<c.agora.getTime()); })
+      .map(function(k){
+        var j=cupNaJanela(k, c.fotosDe[k.promotion_id], A, B, c.agora), pct=num(k.percentual_fixo);
+        var porUso=j.usos>0?j.gasto/j.usos:null;
+        return { k:k, obj:cupObjetivo(k,c.marcados).obj, marca:marcaDaCampanha(k,c).marca, gasto:j.gasto, usos:j.usos, aprox:j.aprox,
+          porUso:porUso, ticket:(porUso!==null&&pct>0)?porUso/(pct/100):null, pct:pct,
+          de:Math.max(A, t(k.inicio)||A), ate:Math.min(B, t(k.fim)||B) };
+      });
+  }
 
-  /* ── Pintura: campanhas ─────────────────────────────────────────────────── */
+  /* ── Pintura: pedaços ───────────────────────────────────────────────────── */
   function chip(txt, cls){ return '<span class="cup-chip '+(cls||'')+'">'+txt+'</span>'; }
+  function seta(d, ruimSeSobe){
+    if(d===null) return '';
+    var sobe=d>0, cls= Math.abs(d)<0.005 ? 'cup2-neutro' : ((sobe===!!ruimSeSobe)?'cup2-ruim':'cup2-bom');
+    return '<span class="cup2-delta '+cls+'">'+(sobe?'▲':'▼')+' '+fP(Math.abs(d),0)+'</span>';
+  }
+  function tile(rot, val, sub, cls, d, ruimSeSobe){
+    return '<div class="cup2-kpi '+(cls||'')+'"><span class="cup2-kpi-l">'+rot+'</span><b>'+val+'</b>'
+      +'<span class="cup2-kpi-d">'+(d!==undefined?seta(d, ruimSeSobe)+' ':'')+(sub||'')+'</span></div>';
+  }
+  function faixaMarcas(c){
+    var ops=['todas'].concat(c.marcas);
+    if(c.mesRows.some(function(x){ return x._marca===SEM_MARCA; }) || c.campanhas.some(function(k){ return !marcaDaCampanha(k,c).marca; })) ops.push(SEM_MARCA);
+    return '<div class="cup-marcas-faixa" id="cup-faixa">'+ops.map(function(m){
+      var rot= m==='todas'?'Todas as marcas': m===SEM_MARCA?'Sem marca':m;
+      return '<button type="button" data-marca="'+esc(m)+'" class="'+(_cup.marca===m?'ativo':'')+'" onclick="cupFiltrarMarca(this.dataset.marca)">'+esc(rot)+'</button>';
+    }).join('')+'</div>';
+  }
+  function faixaMeses(c){
+    return '<div class="cup2-meses" id="cup-meses">'+c.meses.slice().reverse().map(function(m){
+      var rot=nomeMes(m,true)+(m===c.mesAtual?' <small>até hoje</small>':'');
+      return '<button type="button" data-mes="'+m+'" class="'+(_cup.mes===m?'ativo':'')+'" onclick="cupMes(this.dataset.mes)">'+rot+'</button>';
+    }).join('')+'</div>';
+  }
+
+  /* 1. O mês */
+  function pintarMes(c){
+    if(c.erroMes) return '<div class="cup-vazio">Não consegui ler as vendas do mês: '+esc(c.erroMes.message||c.erroMes)+'. As campanhas abaixo continuam valendo.</div>';
+    var R=c.resumo, x=R.x, b=R.base, cmp=b?(R.atual?'vs '+R.rotBase:'vs '+R.rotBase):'';
+    var semVenda=!x.pedidos;
+    var tiles=
+      tile('Seus cupons', fR0(x.cuponsSeus), fPP(x.cuponsSeusPct)+' da receita'+(cmp?' · '+cmp:''), 'cup2-kpi-coral', b?delta(x.cuponsSeus,b.cuponsSeus):undefined, true)
+      +tile('Pedidos com cupom', fN(x.pedCamp), fP(x.pctPedCamp)+' dos '+fN(x.pedidos)+' pedidos', '', b?delta(x.pedCamp,b.pedCamp):undefined, false)
+      +tile('Faturamento com cupom', fRk(x.recCamp), fP(x.pctRecCamp)+' da receita de '+fRk(x.receita), '', b?delta(x.recCamp,b.recCamp):undefined, false)
+      +tile('Custo por pedido c/ cupom', fR(x.campMedio), 'ticket médio '+fR0(x.ticketCamp)+' · '+fP(x.campSobreRecCamp)+' do pedido', '', b?delta(x.campMedio,b.campMedio):undefined, true)
+      +tile('Cupom do ML', fR0(x.cupomMl), 'bancado pelo ML · '+(x.pctPedCml!==null?fP(x.pctPedCml)+' dos pedidos':''), 'cup2-kpi-verde', b?delta(x.cupomMl,b.cupomMl):undefined, false);
+    if(R.atual){
+      tiles+= R.proj && R.proj.fator
+        ? tile('Projeção do mês', fR0(R.proj.seus), 'seus cupons no ritmo de hoje · receita ~'+fRk(R.proj.receita), 'cup2-kpi-proj')
+        : tile('Projeção do mês', '—', 'o mês começou agora: a projeção aparece a partir de amanhã', 'cup2-kpi-proj');
+    } else {
+      tiles+= tile('Seus cupons s/ receita', fPP(x.cuponsSeusPct), b?'era '+fPP(b.cuponsSeusPct)+' em '+R.rotBase:'', 'cup2-kpi-proj');
+    }
+    var nota = R.atual
+      ? 'Mês em andamento: compara com os mesmos dias do mês anterior (1 a '+diaDoMes(c.agora)+'). Hoje ainda está entrando.'
+      : 'Mês fechado: compara com '+R.rotBase+' inteiro.';
+    if(c.inicioDados && c.inicioDados.slice(0,7)===_cup.mes && c.inicioDados.slice(8)!=='01') nota+=' Os dados de cupom começam em '+dataBR(c.inicioDados)+'.';
+    if(x.pix>0) nota+=' Seus cupons incluem '+fR0(x.pix)+' de cupom Pix seu (fora do Hub).';
+    return (semVenda?'<div class="cup-vazio">Sem vendas nesse mês'+(_cup.marca!=='todas'?' para essa marca':'')+'.</div>':'')
+      +'<div class="cup2-kpis">'+tiles+'</div><p class="cup2-nota">'+nota+'</p>';
+  }
+  /* Gráfico mês a mês (SVG): seus cupons × cupom do ML, % da receita em cima. */
+  function pintarGrafico(c){
+    if(c.erroMes || !c.meses.length) return '';
+    var L=c.meses.map(function(m){ var o=derivar(c.porMes[m]||zero(m)); o.mes=m; return o; });
+    var R=c.resumo, proj = (R.atual && R.proj && R.proj.fator) ? R.proj : null;
+    var max=Math.max.apply(null, L.map(function(o){ return Math.max(o.cuponsSeus, o.cupomMl, (o.mes===c.mesAtual&&proj)?proj.seus:0); }).concat([1]));
+    var W=640, H=190, top=26, base=H-26, n=L.length, gw=W/n, bw=Math.min(34, gw*0.26);
+    var y=function(v){ return base-(base-top)*v/max; };
+    var s='<svg viewBox="0 0 '+W+' '+H+'" class="cup2-graf" role="img" aria-label="Cupons mês a mês">';
+    s+='<line x1="0" x2="'+W+'" y1="'+base+'" y2="'+base+'" class="cup2-eixo"/>';
+    L.forEach(function(o,i){
+      var cx=gw*i+gw/2, sel=o.mes===_cup.mes, atual=o.mes===c.mesAtual;
+      s+='<g class="cup2-barra-g'+(sel?' sel':'')+'" data-mes="'+o.mes+'" onclick="cupMes(\''+o.mes+'\')" style="cursor:pointer">';
+      s+='<rect x="'+(gw*i+4)+'" y="'+(top-20)+'" width="'+(gw-8)+'" height="'+(H-top+20)+'" rx="8" class="cup2-fundo"/>';
+      if(atual && proj) s+='<rect x="'+(cx-bw-2)+'" y="'+y(proj.seus)+'" width="'+bw+'" height="'+(base-y(proj.seus))+'" rx="3" class="cup2-b-proj"/>';
+      var yc=y(o.camp), yt=y(o.cuponsSeus);
+      s+='<rect x="'+(cx-bw-2)+'" y="'+yt+'" width="'+bw+'" height="'+Math.max(0,base-yt)+'" rx="3" class="cup2-b-pix"/>';
+      s+='<rect x="'+(cx-bw-2)+'" y="'+yc+'" width="'+bw+'" height="'+Math.max(0,base-yc)+'" rx="3" class="cup2-b-seu"/>';
+      s+='<rect x="'+(cx+2)+'" y="'+y(o.cupomMl)+'" width="'+bw+'" height="'+Math.max(0,base-y(o.cupomMl))+'" rx="3" class="cup2-b-ml"/>';
+      var topo=Math.min(y(o.cuponsSeus), y(o.cupomMl), (atual&&proj)?y(proj.seus):base);
+      s+='<text x="'+cx+'" y="'+(topo-7)+'" text-anchor="middle" class="cup2-t-pct">'+(o.receita>0?fPP(o.cuponsSeusPct):'')+'</text>';
+      s+='<text x="'+cx+'" y="'+(H-8)+'" text-anchor="middle" class="cup2-t-mes">'+nomeMes(o.mes,true)+(atual?' *':'')+'</text>';
+      s+='<title>'+nomeMes(o.mes,true)+': seus cupons '+fR0(o.cuponsSeus)+' (campanha '+fR0(o.camp)+(o.pix+o.outro>0.5?' + Pix seu '+fR0(o.pix+o.outro):'')+'; '+fPP(o.cuponsSeusPct)+' da receita) · cupom do ML '+fR0(o.cupomMl)+(atual&&proj?' · projeção '+fR0(proj.seus):'')+'</title>';
+      s+='</g>';
+    });
+    s+='</svg>';
+    return '<div class="cup2-graf-box">'+s+'<div class="cup2-leg"><span><i class="cup2-b-seu"></i>Cupom de campanha</span>'+(L.some(function(o){ return o.pix+o.outro>0.5; })?'<span><i class="cup2-b-pix"></i>Cupom Pix seu</span>':'')+'<span><i class="cup2-b-ml"></i>Cupom do ML</span>'
+      +(proj?'<span><i class="cup2-b-proj"></i>Projeção do mês atual</span>':'')+'<span>% em cima = seus cupons sobre a receita · clique num mês para abrir</span></div></div>';
+  }
+
+  /* 2. Campanhas no mês */
+  function pintarFechamento(c){
+    var L=cupCampanhasNoMes(c, _cup.mes).filter(function(o){ return passaMarca(o.k,c); });
+    if(!L.length) return '<div class="cup-vazio">Nenhuma campanha de cupom rodou nesse mês'+(_cup.marca!=='todas'?' para essa marca':'')+'.</div>';
+    var grupos={carrinho:[],seguidores:[],outro:[],'':[]};
+    L.forEach(function(o){ (grupos[o.obj]||grupos.outro).push(o); });
+    var tot={gasto:0,usos:0}, aprox=false, corpo='';
+    ['carrinho','seguidores','outro',''].forEach(function(g){
+      var G=grupos[g]; if(!G.length) return;
+      G.sort(function(a,b){ return b.gasto-a.gasto; });
+      var sg=G.reduce(function(s,o){ return s+o.gasto; },0), su=G.reduce(function(s,o){ return s+o.usos; },0);
+      tot.gasto+=sg; tot.usos+=su;
+      corpo+='<tr class="cup2-grupo"><td>'+OBJ_NOME[g]+(g==='carrinho'?' <small>remarketing</small>':'')+'</td>'
+        +'<td data-rot="Cupons usados">'+fN(su)+'</td><td data-rot="Gasto no mês">'+fR0(sg)+'</td><td data-rot="Por uso">'+(su?fR(sg/su):'—')+'</td><td class="cup2-oculta-cel"></td><td class="cup2-oculta-cel"></td></tr>';
+      G.forEach(function(o){
+        var k=o.k, s=cupStatus(k,c.agora), orc=num(k.orcamento), usadoTot=gastoDe(k);
+        if(o.aprox) aprox=true;
+        corpo+='<tr data-id="'+esc(k.promotion_id)+'"><td><div class="cup2-c-nome">'+esc(k.nome||k.promotion_id)+' <span class="cup2-c-pct">'+(o.pct!==null?fN(o.pct)+'%':'')+'</span></div>'
+          +'<div class="cup2-c-sub">'+(o.marca?'<span class="cup-sku-marca">'+esc(o.marca)+'</span> · ':'')+diaBR(new Date(o.de).toISOString())+' a '+diaBR(new Date(o.ate-1).toISOString())
+          +(s.st==='ativa'?' · <span class="cup2-ok">ativa</span>':'')+'</div></td>'
+          +'<td data-rot="Cupons usados"><span>'+fN(o.usos)+(o.aprox?' <small title="sem foto diária nesse trecho: proporcional aos dias">≈</small>':'')+'</span></td>'
+          +'<td data-rot="Gasto no mês"><span>'+fR0(o.gasto)+(o.aprox?' <small>≈</small>':'')+'</span></td>'
+          +'<td data-rot="Por uso">'+fR(o.porUso)+'</td>'
+          +'<td data-rot="Ticket médio ≈" title="Gasto por uso ÷ % do cupom: o valor médio da compra com cupom (menor se bateu no desconto máximo)">'+fR0(o.ticket)+'</td>'
+          +'<td data-rot="Orçamento usado">'+(orc>0&&usadoTot!==null?fP(usadoTot/orc,0)+' de '+fRk(orc):'—')+'</td></tr>';
+      });
+    });
+    var pedidos=c.resumo.x.camp;
+    corpo+='<tr class="cup2-total"><td>Total das campanhas</td><td data-rot="Cupons usados">'+fN(tot.usos)+'</td><td data-rot="Gasto no mês">'+fR0(tot.gasto)+'</td><td data-rot="Por uso">'+(tot.usos?fR(tot.gasto/tot.usos):'—')+'</td><td class="cup2-oculta-cel"></td><td class="cup2-oculta-cel"></td></tr>';
+    return '<div class="table-wrap cup2-tab"><table><thead class="hub-thead"><tr><th>Campanha</th><th>Cupons usados</th><th>Gasto no mês</th><th>Por uso</th>'
+      +'<th title="Gasto por uso ÷ % do cupom">Ticket médio ≈</th><th title="Do orçamento total da campanha, desde o início">Orçamento usado</th></tr></thead>'
+      +'<tbody class="hub-tbody">'+corpo+'</tbody></table></div>'
+      +'<p class="cup2-nota">Números do próprio ML por campanha, cortados no mês pelas fotos diárias'+(aprox?' (≈ = trecho sem foto diária, antes de 14/10: proporcional aos dias)':'')+'. '
+      +(pedidos>0 && tot.gasto<pedidos*0.5 ? '<b>Campanhas que terminaram antes de o OfficeLed começar a ler as campanhas (28/08) não aparecem aqui.</b> ' : '')
+      +'Nos pedidos do mês, o cupom de campanha somou '+fR0(pedidos)+(_cup.marca!=='todas'?' nessa marca':'')+' — pode diferir um pouco por cancelamento e por campanha sem marca escolhida.</p>';
+  }
+
+  /* 3. Sua página: seguidores + cobertura de campanhas */
+  function lojaDaMarca(loja, marcas){ var n=normM(loja); return (marcas||[]).find(function(m){ var x=normM(m); return x && n.indexOf(x)===0; })||null; }
+  function cupSeguidores(c){
+    var por={};
+    (c.seg||[]).forEach(function(r){ (por[r.official_store_id]||(por[r.official_store_id]={id:r.official_store_id, loja:r.loja, serie:[]})).serie.push({ data:String(r.data).slice(0,10), v:Number(r.seguidores) }); });
+    var A=inicioMes(_cup.mes), B=Math.min(inicioMes(mesSoma(_cup.mes,1)), c.agora.getTime());
+    var dA=diaISO(new Date(A-BRT+12*3600000));
+    return Object.keys(por).map(function(id){
+      var o=por[id], S=o.serie.sort(function(a,b){ return a.data<b.data?-1:1; }), ult=S[S.length-1], pri=S[0];
+      o.loja=S.length?(c.seg.filter(function(r){ return String(r.official_store_id)===String(id); }).pop().loja):o.loja;
+      o.marca=lojaDaMarca(o.loja, c.marcas);
+      o.hoje=ult?ult.v:null; o.desde=pri?pri.data:null; o.dias=S.length;
+      var ref7=null; for(var i=S.length-1;i>=0;i--){ if(S[i].data<=diaISO(new Date(c.agora.getTime()-7*DIA))){ ref7=S[i]; break; } }
+      o.d7= ref7?o.hoje-ref7.v:null;
+      // no mês escolhido: da última foto antes do mês (ou da primeira do mês) até a última do mês
+      var noMes=S.filter(function(p){ return p.data.slice(0,7)===_cup.mes; }), antes=S.filter(function(p){ return p.data<dA; }).pop();
+      var ini=antes||noMes[0], fim=noMes[noMes.length-1];
+      o.ganhoMes=(ini&&fim&&fim!==ini)?fim.v-ini.v:null; o.mesDesde=ini?ini.data:null; o.mesCompleto=!!antes;
+      // custo por novo seguidor: campanhas de seguidores da marca, na mesma janela
+      if(o.ganhoMes!==null && o.marca){
+        var JA=Math.max(A, t(ini.data+'T23:20:00-03:00')), JB=Math.min(B, t(fim.data+'T23:20:00-03:00'));
+        var g=0; c.campanhas.forEach(function(k){ if(cupObjetivo(k,c.marcados).obj!=='seguidores' || marcaDaCampanha(k,c).marca!==o.marca) return;
+          g+=cupNaJanela(k, c.fotosDe[k.promotion_id], JA, JB, c.agora).gasto; });
+        o.gastoSeg=g; o.custoSeg=(o.ganhoMes>0&&g>0)?g/o.ganhoMes:null;
+      }
+      o.serie=S; return o;
+    }).sort(function(a,b){ return (b.hoje||0)-(a.hoje||0); });
+  }
+  function spark(S, w, h){
+    if(!S || S.length<2) return '';
+    var v=S.map(function(p){ return p.v; }), mn=Math.min.apply(null,v), mx=Math.max.apply(null,v), rg=(mx-mn)||1;
+    var pts=S.map(function(p,i){ return (i*(w/(S.length-1))).toFixed(1)+','+(h-2-(p.v-mn)/rg*(h-4)).toFixed(1); }).join(' ');
+    return '<svg viewBox="0 0 '+w+' '+h+'" class="cup2-spark" preserveAspectRatio="none"><polyline points="'+pts+'"/></svg>';
+  }
+  function pintarPagina(c){
+    var L=cupSeguidores(c).filter(function(o){ return _cup.marca==='todas' || o.marca===_cup.marca; });
+    var html='';
+    if(c.erroSeg) html+='<div class="cup-vazio">Não consegui ler os seguidores: '+esc(c.erroSeg.message||c.erroSeg)+'</div>';
+    else if(!L.length) html+='<div class="cup-vazio">'+(_cup.marca!=='todas'?'Essa marca não tem loja oficial com seguidores lidos.':'Os seguidores ainda não foram lidos. A leitura roda 2 vezes por dia.')+'</div>';
+    else {
+      var pouco=L.every(function(o){ return o.dias<2; });
+      html+='<div class="cup2-lojas">'+L.map(function(o){
+        var ganho = o.ganhoMes!==null ? (o.ganhoMes>=0?'+':'')+fN(o.ganhoMes) : '—';
+        var rotGanho = o.ganhoMes!==null ? (o.mesCompleto?'no mês':'desde '+dataBR(o.mesDesde).slice(0,5)) : (o.dias<2?'histórico começa '+dataBR(o.desde).slice(0,5):'sem foto nesse mês');
+        return '<div class="cup2-loja" data-loja="'+esc(o.id)+'"><div class="cup2-loja-top"><span class="cup2-loja-nome">'+esc(o.loja)+'</span>'+(o.marca?'<span class="cup2-loja-marca">'+esc(o.marca)+'</span>':'')+'</div>'
+          +'<div class="cup2-loja-num"><b>'+fN(o.hoje)+'</b><span>seguidores</span></div>'
+          +spark(o.serie.slice(-60), 200, 34)
+          +'<div class="cup2-loja-stats"><div><b class="'+(o.ganhoMes>0?'prm-pos':'')+'">'+ganho+'</b><span>'+rotGanho+'</span></div>'
+          +'<div><b>'+(o.d7!==null?(o.d7>=0?'+':'')+fN(o.d7):'—')+'</b><span>últimos 7 dias</span></div>'
+          +'<div><b>'+(o.custoSeg!==null&&o.custoSeg!==undefined?fR(o.custoSeg):'—')+'</b><span title="Gasto das campanhas de novos seguidores da marca ÷ seguidores ganhos, na mesma janela">custo por seguidor</span></div></div>'
+          +'</div>';
+      }).join('')+'</div>';
+      if(pouco) html+='<p class="cup2-nota">A leitura dos seguidores começou em '+dataBR(L[0].desde)+'. Novos seguidores por dia e por mês e o custo por seguidor aparecem conforme o histórico cresce. Lido da página pública de cada loja oficial (a API do ML não informa).</p>';
+      else html+='<p class="cup2-nota">Lido 2 vezes por dia da página pública de cada loja oficial (a API do ML não informa seguidores). Custo por seguidor = gasto das campanhas de novos seguidores da marca ÷ seguidores ganhos no mesmo período (inclui quem seguiu sem cupom).</p>';
+    }
+    return html+pintarCobertura(c);
+  }
+  /* Cobertura: para cada marca, tem campanha ativa de carrinho e de seguidores? */
+  function cupCobertura(c){
+    var marcas=_cup.marca==='todas' ? c.marcas.slice() : (_cup.marca===SEM_MARCA?[]:[_cup.marca]);
+    return marcas.map(function(m){
+      var linha={ marca:m };
+      ['carrinho','seguidores'].forEach(function(obj){
+        var K=c.campanhas.filter(function(k){ return cupObjetivo(k,c.marcados).obj===obj && marcaDaCampanha(k,c).marca===m; });
+        var ativa=K.filter(function(k){ return cupStatus(k,c.agora).st==='ativa'; }).sort(function(a,b){ return t(b.fim)-t(a.fim); })[0];
+        var agend=K.filter(function(k){ return cupStatus(k,c.agora).st==='agendada'; }).sort(function(a,b){ return t(a.inicio)-t(b.inicio); })[0];
+        var ult=K.filter(function(k){ return cupStatus(k,c.agora).st==='encerrada'; }).sort(function(a,b){ return t(b.fim)-t(a.fim); })[0];
+        linha[obj]= ativa ? { st:'ativa', k:ativa } : agend ? { st:'agendada', k:agend } : { st:'nenhuma', k:ult||null };
+      });
+      return linha;
+    });
+  }
+  function pintarCobertura(c){
+    var L=cupCobertura(c); if(!L.length) return '';
+    var semMarca=c.campanhas.filter(function(k){ var s=cupStatus(k,c.agora).st; return s!=='encerrada' && !marcaDaCampanha(k,c).marca; }).length;
+    function cel(x, obj){
+      var k=x.k;
+      if(x.st==='ativa'){ var g=gastoDe(k), orc=num(k.orcamento), p=(g!==null&&orc>0)?g/orc:null, d=cupStatus(k,c.agora).dias;
+        return '<td class="cup2-cob-ok" data-rot="'+OBJ_NOME[obj]+'"><span><b>✓ '+fN(num(k.percentual_fixo))+'%</b> até '+diaBR(k.fim)
+          +(p!==null?' · orçamento '+fP(p,0):'')+((d!==null&&d<=VENCE_DIAS)||(p!==null&&p>=ORC_ALERTA)?' <span class="cup-chip cup-chip-alerta">atenção</span>':'')+'</span></td>'; }
+      if(x.st==='agendada') return '<td class="cup2-cob-ag" data-rot="'+OBJ_NOME[obj]+'"><span>começa '+diaBR(k.inicio)+'</span></td>';
+      return '<td class="cup2-cob-falta" data-rot="'+OBJ_NOME[obj]+'"><span><b>⚠ sem campanha</b>'+(k?' · a última terminou '+diaBR(k.fim):'')+'</span></td>';
+    }
+    var falta=L.reduce(function(s,l){ return s+(l.carrinho.st==='nenhuma')+(l.seguidores.st==='nenhuma'); },0);
+    return '<div class="cup2-sub-tit">Cobertura de campanhas'+(falta?' <span class="cup-chip cup-chip-coral">'+falta+' faltando</span>':'')+'</div>'
+      +'<div class="table-wrap cup2-tab cup2-cob"><table><thead class="hub-thead"><tr><th>Marca</th><th>Carrinho abandonado (remarketing)</th><th>Novos seguidores</th></tr></thead><tbody class="hub-tbody">'
+      +L.map(function(l){ return '<tr data-marca="'+esc(l.marca)+'"><td style="font-weight:600;color:var(--slate-900)">'+esc(l.marca)+'</td>'+cel(l.carrinho,'carrinho')+cel(l.seguidores,'seguidores')+'</tr>'; }).join('')
+      +'</tbody></table></div>'
+      +(semMarca?'<p class="cup2-nota">'+semMarca+' campanha'+(semMarca>1?'s ativas ou agendadas estão':' ativa ou agendada está')+' sem marca escolhida e não entra'+(semMarca>1?'m':'')+' aqui: escolha a marca no cartão da campanha, mais abaixo.</p>':'');
+  }
+
+  /* 4. Cartões das campanhas (ativas e agendadas) */
+  function gastoDiario(fs){
+    if(!fs || fs.length<2) return [];
+    var out=[]; for(var i=1;i<fs.length;i++) out.push({ data:fs[i].data, v:Math.max(0,fs[i]._g-fs[i-1]._g) });
+    return out.slice(-14);
+  }
+  function barrinhas(S){
+    if(!S.length) return '';
+    var mx=Math.max.apply(null,S.map(function(p){ return p.v; }).concat([1])), w=100/S.length;
+    return '<div class="cup2-dias" title="Gasto por dia (últimas fotos)">'+S.map(function(p){
+      return '<span style="height:'+Math.max(2,Math.round(p.v/mx*100))+'%" title="'+dataBR(p.data).slice(0,5)+': '+fR0(p.v)+'"></span>'; }).join('')+'</div>';
+  }
   function cartaoCampanha(k, c){
     var s=cupStatus(k, c.agora), o=cupObjetivo(k, c.marcados);
     var orc=num(k.orcamento), rest=num(k.orcamento_restante), usado=gastoDe(k), usos=num(k.cupons_usados);
@@ -14157,32 +14445,31 @@ window.finAbrirSku=function(chave){
           +'<div class="cup-camp-sub">'+fR0(usado)+' de '+fR0(orc)+' ('+fP(pctOrc,0)+') · sobra '+fR0(rest)+'</div>'
         : '<div class="cup-camp-sub">sem orçamento informado pelo ML</div>')
       +'<div class="cup-stats">'+stats+'</div>'
+      +barrinhas(gastoDiario(c.fotosDe[k.promotion_id]))
       +linhaRitmo
       +'<div class="cup-camp-obj"><span class="cup-campo">Objetivo '+sel+'</span><span class="cup-campo">Marca '+selM+'</span></div>'
       +'</div>';
   }
   function pintarCampanhas(c){
-    var vivas=[], encerradas=[], fora=0;
-    c.campanhas.forEach(function(k){ if(!passaMarca(k,c)){ fora++; return; } (cupStatus(k,c.agora).st==='encerrada'?encerradas:vivas).push(k); });
+    var vivas=[], encerradas=[], fora=0, lim=c.agora.getTime()-45*DIA;
+    c.campanhas.forEach(function(k){ if(!passaMarca(k,c)){ fora++; return; } var st=cupStatus(k,c.agora).st;
+      if(st==='encerrada'){ if(t(k.fim)>=lim) encerradas.push(k); } else vivas.push(k); });
     var ativas=vivas.filter(function(k){ return cupStatus(k,c.agora).st==='ativa'; });
     var gastoAtivas=ativas.reduce(function(s,k){ return s+(gastoDe(k)||0); },0);
     var usosAtivas=ativas.reduce(function(s,k){ return s+(num(k.cupons_usados)||0); },0);
     var urg=ativas.filter(function(k){ var s=cupStatus(k,c.agora), g=gastoDe(k), orc=num(k.orcamento);
       return (s.dias!==null&&s.dias<=VENCE_DIAS) || (g!==null&&orc>0&&g/orc>=ORC_ALERTA); }).length;
-    var resumo='<div class="cup-camps-resumo">'
+    var html='<div class="cup-camps-resumo">'
       +'<span><b>'+ativas.length+'</b> ativa'+(ativas.length===1?'':'s')+'</span>'
       +'<span><b>'+(vivas.length-ativas.length)+'</b> agendada'+(vivas.length-ativas.length===1?'':'s')+'</span>'
       +'<span><b>'+fN(usosAtivas)+'</b> cupons usados nas ativas</span>'
       +'<span><b>'+fR0(gastoAtivas)+'</b> gastos nas ativas</span>'
       +(urg?'<span class="cup-urg">'+urg+' pedindo atenção</span>':'')
-      +'</div>'
-      +(_cup.marca!=='todas'?'<div class="cup-filtro-nota">Mostrando só as campanhas de <b>'+esc(_cup.marca==='(sem marca)'?'sem marca escolhida':_cup.marca)+'</b>'
-        +(fora?' · '+fora+' de outras marcas ou sem marca escolhida ficaram de fora':'')+'. <a href="#" onclick="cupFiltrarMarca(\'todas\');return false">Ver todas</a></div>':'');
+      +'</div>';
     var grupos={carrinho:[],seguidores:[],outro:[],'':[]};
     vivas.sort(function(a,b){ var sa=cupStatus(a,c.agora).st, sb2=cupStatus(b,c.agora).st;
       return (sa===sb2?0:sa==='ativa'?-1:1) || (new Date(a.fim)-new Date(b.fim)); });
     vivas.forEach(function(k){ (grupos[cupObjetivo(k,c.marcados).obj]||grupos.outro).push(k); });
-    var html=resumo;
     ['carrinho','seguidores','outro',''].forEach(function(g){
       var L=grupos[g];
       if(!L.length && (g==='outro'||g==='')) return;
@@ -14191,7 +14478,7 @@ window.finAbrirSku=function(chave){
         +(L.length?'<span>'+L.length+' campanha'+(L.length>1?'s':'')+' · '+fR0(gasto)+' gastos</span>':'')+'</div>';
       html+= L.length ? '<div class="cup-camps">'+L.map(function(k){ return cartaoCampanha(k,c); }).join('')+'</div>'
         : '<div class="cup-vazio">Nenhuma campanha ativa ou agendada'+(g==='seguidores'?' para novos seguidores':g==='carrinho'?' para carrinho abandonado':'')
-          +'. Para criar: Central de marketing do Mercado Livre → Cupons.'+(PCT_PLANEJADO[g]?' O plano é '+PCT_PLANEJADO[g]+'%.':'')+'</div>';
+          +(_cup.marca!=='todas'?' nessa marca':'')+'. Para criar: Central de marketing do Mercado Livre → Cupons.'+(PCT_PLANEJADO[g]?' O plano é '+PCT_PLANEJADO[g]+'%.':'')+'</div>';
       html+='</div>';
     });
     html+='<label class="cup-toggle"><input type="checkbox" id="cup-enc"'+(_cup.encerradas?' checked':'')+' onchange="cupEncerradas(this.checked)"> Mostrar encerradas nos últimos 45 dias ('+encerradas.length+')</label>';
@@ -14203,98 +14490,55 @@ window.finAbrirSku=function(chave){
     return html;
   }
 
-  /* ── Pintura: quem pagou ────────────────────────────────────────────────── */
-  function kpi(rot,val,sub,cor,destaque,cls){
-    return '<div class="kpi'+(destaque?' destaque':'')+(cls?' '+cls:'')+'"><div class="kpi-l">'+rot+'</div>'
-      +'<div class="kpi-v"'+(cor?' style="color:'+cor+'"':'')+'>'+val+'</div>'
-      +'<div class="kpi-d">'+(sub||'')+'</div></div>';
-  }
-  function pintarKpis(c){
-    var t=c.ag.tot;
-    var pix = t.pix>0
-      ? kpi('Cupom Pix seu', fR(t.pix), fP(t.pctPedPix)+' dos pedidos · '+fPP(t.pixSobreRec)+' da receita · '+fP(t.pixAplicado)+' em média · <strong>fora do Hub</strong>', 'var(--coral-500)')
-      : kpi('Cupom Pix seu', '—', 'nenhum no período. Se você voltar a usar, aparece aqui.', null, false, 'cup-kpi-mudo');
-    return '<div id="cup-kpis">'
-      +'<div class="cup-kpi-grupo"><div class="cup-kpi-tit">Sai do seu bolso</div><div class="kpi-grid">'
-        +kpi('Seus cupons', fR(t.cuponsSeus), fPP(t.cuponsSeusPct)+' da receita de '+fR0(t.receita), 'var(--coral-500)', true)
-        +kpi('Cupom de campanha', fR(t.camp), fP(t.pctPedCamp)+' dos pedidos ('+fN(t.pedCamp)+') · '+fR(t.campMedio)+' por pedido')
-        +pix
-      +'</div></div>'
-      +'<div class="cup-kpi-grupo"><div class="cup-kpi-tit">Bancado pelo ML <span>não mexe na sua margem</span></div><div class="kpi-grid">'
-        +kpi('Cupom do ML', fR(t.cupomMl), fP(t.pctPedCml)+' dos pedidos ('+fN(t.pedCml)+')', 'var(--green-600)')
-      +'</div></div>'
-      +'</div>';
-  }
-
-  /* ── Pintura: marcas ────────────────────────────────────────────────────── */
-  function faixaMarcas(c){
-    var ops=['todas'].concat(c.marcas);
-    if(c.linhas.some(function(x){ return x._marca===SEM_MARCA; }) || c.campanhas.some(function(k){ return !marcaDaCampanha(k,c).marca; })) ops.push(SEM_MARCA);
-    return '<div class="cup-marcas-faixa" id="cup-faixa">'+ops.map(function(m){
-      var rot= m==='todas'?'Todas as marcas': m===SEM_MARCA?'Sem marca':m;
-      return '<button type="button" data-marca="'+esc(m)+'" class="'+(_cup.marca===m?'ativo':'')+'" onclick="cupFiltrarMarca(this.dataset.marca)">'+esc(rot)+'</button>';
-    }).join('')+'</div>';
-  }
+  /* 5. Por marca (no mês) */
   function pintarMarcas(c){
     var temPix=c.porMarca.some(function(o){ return o.pix>0; });
-    var gastoCamp={}, nCamp={};
-    c.campanhas.forEach(function(k){
-      if(cupStatus(k,c.agora).st!=='ativa') return;
-      var m=marcaDaCampanha(k,c).marca||SEM_MARCA;
-      nCamp[m]=(nCamp[m]||0)+1; gastoCamp[m]=(gastoCamp[m]||0)+(gastoDe(k)||0);
-    });
     var tot=c.porMarca.reduce(function(s,o){ return s+o.cuponsSeus; },0);
+    var atual=_cup.mes===c.mesAtual;
     var corpo=c.porMarca.map(function(o){
-      var sel=_cup.marca===o.marca;
+      var sel=_cup.marca===o.marca, d=o.ant?delta(o.cuponsSeus,o.ant.cuponsSeus):null;
       return '<tr data-marca="'+esc(o.marca)+'" class="'+(sel?'cup-marca-sel':'')+'" style="cursor:pointer" onclick="cupFiltrarMarca(this.dataset.marca)">'
         +'<td style="font-weight:600;color:var(--slate-900)">'+esc(o.marca===SEM_MARCA?'Sem marca':o.marca)+'</td>'
         +'<td data-rot="Pedidos">'+fN(o.pedidos)+'</td>'
-        +'<td data-rot="Receita">'+fR0(o.receita)+'</td>'
+        +'<td data-rot="Receita">'+fRk(o.receita)+'</td>'
+        +'<td data-rot="Pedidos c/ cupom">'+fP(o.pctPedCamp)+'</td>'
         +'<td data-rot="Cupom de campanha">'+fR0(o.camp)+'</td>'
         +(temPix?'<td data-rot="Cupom Pix seu">'+fR0(o.pix)+'</td>':'')
         +'<td data-rot="Seus cupons" style="font-weight:600;color:var(--coral-500)">'+fR0(o.cuponsSeus)+'</td>'
+        +'<td data-rot="vs mês anterior">'+(d!==null?seta(d,true):'—')+'</td>'
         +'<td data-rot="% dos seus cupons">'+(tot>0?fP(o.cuponsSeus/tot,0):'—')+'</td>'
         +'<td data-rot="Seus cupons s/ receita">'+fPP(o.cuponsSeusPct)+'</td>'
         +'<td data-rot="Cupom do ML" style="color:var(--green-600)">'+fR0(o.cupomMl)+'</td>'
-        +'<td data-rot="Campanhas ativas">'+(nCamp[o.marca]||0)+'</td>'
-        +'<td data-rot="Gasto nas campanhas ativas">'+(nCamp[o.marca]?fR0(gastoCamp[o.marca]):'—')+'</td>'
         +'</tr>';
     }).join('');
-    // marca com campanha ativa mas sem venda no período ainda aparece
-    Object.keys(nCamp).forEach(function(m){
-      if(c.porMarca.some(function(o){ return o.marca===m; })) return;
-      corpo+='<tr data-marca="'+esc(m)+'" class="'+(_cup.marca===m?'cup-marca-sel':'')+'" style="cursor:pointer" onclick="cupFiltrarMarca(this.dataset.marca)"><td style="font-weight:600;color:var(--slate-900)">'+esc(m===SEM_MARCA?'Sem marca':m)+'</td>'
-        +'<td data-rot="Pedidos">0</td><td data-rot="Receita">—</td><td data-rot="Cupom de campanha">—</td>'+(temPix?'<td data-rot="Cupom Pix seu">—</td>':'')
-        +'<td data-rot="Seus cupons">—</td><td data-rot="% dos seus cupons">—</td><td data-rot="Seus cupons s/ receita">—</td><td data-rot="Cupom do ML">—</td>'
-        +'<td data-rot="Campanhas ativas">'+nCamp[m]+'</td><td data-rot="Gasto nas campanhas ativas">'+fR0(gastoCamp[m])+'</td></tr>';
-    });
-    return '<div class="table-wrap"><table><thead class="hub-thead"><tr><th>Marca</th><th>Pedidos</th><th>Receita</th><th>Cupom de campanha</th>'
+    if(!corpo) return '<div class="cup-vazio">Sem vendas nesse mês.</div>';
+    return '<div class="table-wrap"><table><thead class="hub-thead"><tr><th>Marca</th><th>Pedidos</th><th>Receita</th><th>Pedidos c/ cupom</th><th>Cupom de campanha</th>'
       +(temPix?'<th>Cupom Pix seu</th>':'')
-      +'<th title="Campanha + Pix, pagos por você, nas vendas do período">Seus cupons</th><th>% dos seus cupons</th><th>Seus cupons s/ receita</th>'
-      +'<th>Cupom do ML</th><th title="Campanhas ativas ligadas à marca">Campanhas ativas</th>'
-      +'<th title="Orçamento já usado nas campanhas ativas da marca, desde o início de cada uma (número do ML)">Gasto nas campanhas ativas</th></tr></thead>'
+      +'<th title="Campanha + Pix, pagos por você">Seus cupons</th><th title="'+(atual?'Mesmos dias do mês anterior':'Mês anterior inteiro')+'">vs mês anterior</th><th>% dos seus cupons</th><th>Seus cupons s/ receita</th>'
+      +'<th>Cupom do ML</th></tr></thead>'
       +'<tbody class="hub-tbody">'+corpo+'</tbody></table></div>'
-      +'<p class="fin-note">Vendas do período, pela marca de cada SKU (Catálogo → Marcas). As duas últimas colunas vêm das campanhas ligadas à marca: o gasto é o total desde o início de cada campanha, não só do período. Clique numa marca para filtrar a tela.</p>';
+      +'<p class="fin-note">Vendas de '+nomeMes(_cup.mes,true)+' pela marca de cada SKU (Catálogo → Marcas)'+(atual?'; "vs mês anterior" compara com os mesmos dias':'')+'. Clique numa marca para filtrar a tela.</p>';
   }
 
-  /* ── Pintura: semanas e SKUs ────────────────────────────────────────────── */
+  /* 6. Semanas e SKUs */
   function pintarSemanas(c){
-    var S=c.semanas; if(!S.length) return '<p class="fin-note">Sem vendas no período.</p>';
-    var temPix=c.ag.tot.pix>0;
+    if(c.erroSem) return '<p class="fin-note">Não consegui ler as semanas: '+esc(c.erroSem.message||c.erroSem)+'</p>';
+    var S=c.semanas; if(!S.length) return '<p class="fin-note">Sem vendas nas últimas semanas.</p>';
+    var temPix=S.some(function(o){ return o.pix>0; });
     var corpo=S.map(function(o){
       var fimS=new Date(new Date(o.semana+'T12:00:00').getTime()+6*DIA);
       var rot=dataBR(o.semana).slice(0,5)+' a '+String(fimS.getDate()).padStart(2,'0')+'/'+String(fimS.getMonth()+1).padStart(2,'0');
       return '<tr data-semana="'+o.semana+'"><td style="font-weight:600;color:var(--slate-900)">'+rot+'</td>'
         +'<td data-rot="Pedidos">'+fN(o.pedidos)+'</td>'
-        +'<td data-rot="Receita">'+fR0(o.receita)+'</td>'
-        +'<td data-rot="Vendas c/ cupom de campanha">'+fP(o.pctPedCamp)+'</td>'
+        +'<td data-rot="Receita">'+fRk(o.receita)+'</td>'
+        +'<td data-rot="Pedidos c/ cupom">'+fP(o.pctPedCamp)+'</td>'
         +'<td data-rot="Cupom de campanha">'+fR0(o.camp)+'</td>'
         +(temPix?'<td data-rot="Cupom Pix seu">'+fR0(o.pix)+'</td>':'')
         +'<td data-rot="Seus cupons s/ receita" style="font-weight:600">'+fPP(o.cuponsSeusPct)+'</td>'
         +'<td data-rot="Cupom do ML" style="color:var(--green-600)">'+fR0(o.cupomMl)+'</td></tr>';
     }).join('');
     return '<div class="table-wrap"><table><thead class="hub-thead"><tr><th>Semana</th><th>Pedidos</th><th>Receita</th>'
-      +'<th title="% dos pedidos com cupom de campanha">Vendas c/ cupom</th><th>Cupom de campanha</th>'+(temPix?'<th>Cupom Pix seu</th>':'')
+      +'<th title="% dos pedidos com cupom de campanha">Pedidos c/ cupom</th><th>Cupom de campanha</th>'+(temPix?'<th>Cupom Pix seu</th>':'')
       +'<th title="Seus cupons (campanha + Pix) sobre a receita da semana">Seus cupons s/ receita</th><th>Cupom do ML</th></tr></thead>'
       +'<tbody class="hub-tbody">'+corpo+'</tbody></table></div>';
   }
@@ -14304,8 +14548,8 @@ window.finAbrirSku=function(chave){
       +'<span style="color:'+(ativo?'var(--slate-900)':'var(--slate-200)')+'"> '+(ativo?(_cup.desc?'▼':'▲'):'↕')+'</span></th>';
   }
   function pintarTabela(c){
-    var q=_cup.busca.toLowerCase(), temPix=c.ag.tot.pix>0;
-    var L=c.ag.linhas.filter(function(o){ return o.pedidos>0 && (!q || o.sku.toLowerCase().indexOf(q)>=0 || String(o.titulo).toLowerCase().indexOf(q)>=0); });
+    var q=_cup.busca.toLowerCase(), temPix=c.skus.some(function(o){ return o.pix>0; });
+    var L=c.skus.filter(function(o){ return o.pedidos>0 && (!q || o.sku.toLowerCase().indexOf(q)>=0 || String(o.titulo).toLowerCase().indexOf(q)>=0); });
     var campo=_cup.ordem, dir=_cup.desc?-1:1;
     L.sort(function(a,b){
       var va=a[campo], vb=b[campo];
@@ -14321,7 +14565,8 @@ window.finAbrirSku=function(chave){
         +'<div style="font-size:11px;color:var(--slate-400);overflow:hidden;text-overflow:ellipsis;white-space:nowrap">'+(o.marca?'<span class="cup-sku-marca">'+esc(o.marca)+'</span> · ':'')+esc(o.titulo)+'</div></td>'
         +'<td data-rot="Pedidos">'+fN(o.pedidos)+'</td>'
         +'<td data-rot="Receita">'+fR(o.receita)+'</td>'
-        +'<td data-rot="Vendas c/ cupom">'+fP(o.pctPedCamp)+'</td>'
+        +'<td data-rot="Pedidos c/ cupom">'+fP(o.pctPedCamp)+'</td>'
+        +'<td data-rot="Faturamento c/ cupom">'+fR0(o.recCamp)+'</td>'
         +'<td data-rot="Cupom de campanha">'+fR(o.camp)+'</td>'
         +(temPix?'<td data-rot="Cupom Pix seu"'+(alto?' style="color:var(--coral-500);font-weight:600"':'')+'>'+fR(o.pix)+'</td>':'')
         +'<td data-rot="Seus cupons s/ receita" style="font-weight:600">'+fPP(o.cuponsSeusPct)+'</td>'
@@ -14330,7 +14575,8 @@ window.finAbrirSku=function(chave){
     }).join('');
     return '<div class="table-wrap"><table><thead class="hub-thead"><tr>'
       +th('Produto','receita')+th('Pedidos','pedidos')+th('Receita','receita')
-      +th('Vendas c/ cupom','pctPedCamp','% dos pedidos do SKU com cupom de campanha')
+      +th('Pedidos c/ cupom','pctPedCamp','% dos pedidos do SKU com cupom de campanha')
+      +th('Faturamento c/ cupom','recCamp','Receita dos pedidos que usaram cupom de campanha')
       +th('Cupom de campanha','camp','R$ que você bancou nos cupons das campanhas')
       +(temPix?th('Cupom Pix seu','pix','R$ de cupom Pix pago por você — fora do Hub'):'')
       +th('Seus cupons s/ receita','cuponsSeusPct','Seus cupons (campanha + Pix) sobre a receita do SKU')
@@ -14339,41 +14585,47 @@ window.finAbrirSku=function(chave){
       +(L.length>150?'<p class="fin-note">Mostrando 150 de '+L.length+' SKUs. Use a busca.</p>':'');
   }
 
+  function selo(c){
+    var s=c.sync, seg=(c.seg||[]).reduce(function(m,r){ return (!m||r.lido_em>m)?r.lido_em:m; }, null);
+    var h=function(iso){ return new Date(iso).toLocaleString('pt-BR',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'}); };
+    var velho = s && s.lido_em && (c.agora.getTime()-t(s.lido_em) > 3*3600000);
+    return (s ? '<span class="cup-selo'+(s.ok===false||velho?' cup-selo-erro':'')+'" title="Pedidos e campanhas: leitura de hora em hora">'+(s.ok===false||velho?'⚠ ':'')+'vendas lidas '+h(s.lido_em)
+        +(s.ok===false&&s.erro?' · '+esc(s.erro):'')+(velho&&s.ok!==false?' · leitura atrasada':'')+'</span>' : '<span class="cup-selo cup-selo-erro">ainda não sincronizado</span>')
+      +(seg?'<span class="cup-selo" title="Seguidores: 2 leituras por dia">seguidores '+h(seg)+'</span>':'');
+  }
   function pintar(){
     var el=document.getElementById('cup-corpo'); if(!el||!_cup.dados) return;
-    var c=_cup.dados, s=c.sync;
-    var selo = s ? ('<span class="cup-selo'+(s.ok===false?' cup-selo-erro':'')+'">'+(s.ok===false?'⚠ ':'')+'lido do ML '
-      +new Date(s.lido_em).toLocaleString('pt-BR',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'})
-      +(s.ok===false&&s.erro?' · '+esc(s.erro):'')+'</span>') : '<span class="cup-selo cup-selo-erro">ainda não sincronizado</span>';
-    var parcial = c.inicioDados && c.inicioDados>c.de
-      ? '<p class="fin-note" style="color:var(--amber-600)">Os dados de cupom começam em '+dataBR(c.inicioDados)+': o período mostra só a partir daí.</p>' : '';
+    var c=_cup.dados, R=c.resumo;
+    var filtro=_cup.marca!=='todas'?' · '+esc(_cup.marca===SEM_MARCA?'sem marca':_cup.marca):'';
     el.innerHTML=
-      '<div class="perf-vg-controls" style="justify-content:space-between;flex-wrap:wrap;gap:10px">'+faixaMarcas(c)
-        +'<div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap">'+selo
+      '<div class="perf-vg-controls cup2-topo">'+faixaMarcas(c)
+        +'<div class="cup2-acoes">'+selo(c)
         +'<button class="perf-select" id="cup-btn" style="cursor:pointer" onclick="cupAtualizar()">↻ Ler do ML</button></div></div>'
-      +'<div class="sec-title" style="margin-top:6px">Campanhas de cupom</div>'
-      +'<div id="cup-campanhas">'+pintarCampanhas(c)+'</div>'
-      +'<div class="cup-periodo"><div class="sec-title" style="margin:0">Quem pagou os descontos</div>'
-        +'<select class="perf-select" id="cup-dias" onchange="cupPeriodo(this.value)">'
-        +[7,15,30,60].map(function(n){ return '<option value="'+n+'"'+(n===_cup.dias?' selected':'')+'>Últimos '+n+' dias</option>'; }).join('')
-        +'</select></div>'
-      +parcial
-      +pintarKpis(c);
-    document.getElementById('cup-marcas').innerHTML='<div class="sec-title">Por marca</div>'+pintarMarcas(c);
-    document.getElementById('cup-semanas').innerHTML='<div class="sec-title">Semana a semana'+(_cup.marca!=='todas'?' · '+esc(_cup.marca):'')+'</div>'+pintarSemanas(c);
-    document.getElementById('cup-sku-cab').innerHTML='<div class="cup-periodo"><div class="sec-title" style="margin:0">Por SKU'+(_cup.marca!=='todas'?' · '+esc(_cup.marca):'')+'</div>'
+      +'<div class="cup2-cab"><div class="sec-title" style="margin:0">O mês'+filtro+'</div>'+faixaMeses(c)+'</div>'
+      +'<div id="cup-mes">'+pintarMes(c)+'</div>'
+      +'<div id="cup-graf">'+pintarGrafico(c)+'</div>'
+      +'<div class="sec-title cup2-sec">Campanhas em '+nomeMes(_cup.mes,true)+filtro+'<span class="prm-sec-sub">quanto cada campanha gastou no mês</span></div>'
+      +'<div id="cup-fech">'+pintarFechamento(c)+'</div>'
+      +'<div class="sec-title cup2-sec">Sua página'+filtro+'<span class="prm-sec-sub">seguidores e remarketing</span></div>'
+      +'<div id="cup-pagina">'+pintarPagina(c)+'</div>'
+      +'<div class="sec-title cup2-sec">Campanhas de cupom agora'+filtro+'</div>'
+      +'<div id="cup-campanhas">'+pintarCampanhas(c)+'</div>';
+    document.getElementById('cup-marcas').innerHTML='<div class="sec-title cup2-sec">Por marca em '+nomeMes(_cup.mes,true)+'</div>'+pintarMarcas(c);
+    document.getElementById('cup-semanas').innerHTML='<div class="sec-title cup2-sec">Semana a semana'+filtro+'</div>'+pintarSemanas(c);
+    document.getElementById('cup-sku-cab').innerHTML='<div class="cup-periodo"><div class="sec-title" style="margin:0">Por SKU em '+nomeMes(_cup.mes,true)+filtro+'</div>'
       +'<input class="notes-search" id="cup-busca" placeholder="SKU ou título" value="'+esc(_cup.busca)+'" style="width:200px;padding:6px 10px;font-size:12px" oninput="cupBuscar(this.value)"></div>';
     document.getElementById('cup-tabela').innerHTML=pintarTabela(c);
     document.getElementById('cup-rodape').innerHTML=
-      '<p class="fin-note" style="margin-top:8px"><strong>Cupom de campanha</strong> é o cupom das suas campanhas (Central de marketing), pago por você. '
-      +'<strong>Cupom Pix seu</strong> é cupom pago por você fora das campanhas, em compra no Pix ou com saldo do Mercado Pago; ele não está no Hub. '
+      '<p class="fin-note" style="margin-top:8px"><strong>Seus cupons</strong> = cupom das suas campanhas (Central de marketing) + cupom Pix pago por você, em R$, nos pedidos do mês. '
+      +'<strong>Pedidos com cupom</strong> e <strong>faturamento com cupom</strong> contam só os pedidos que usaram cupom de campanha. '
       +'<strong>Cupom do ML</strong> é bancado pelo Mercado Livre: não mexe na sua margem. '
       +'Cupom que bate no desconto máximo da campanha (ex.: 5% de R$ 1.400 limitado a R$ 50) continua contando como cupom de campanha. '
-      +'Nas campanhas, cupons usados e gasto são os números do próprio ML; o ritmo usa a leitura diária dos últimos 7 dias (antes de ter 1 dia de histórico, a média desde o início). '
+      +'Nas campanhas, cupons usados e gasto são os números do próprio ML. '
       +'Você recebe aviso no celular quando uma campanha ativa está a '+VENCE_DIAS+' dias do fim e quando passa de '+Math.round(ORC_ALERTA*100)+'% do orçamento. Cancelados ficam de fora.</p>';
   }
   function limparResto(){ ['cup-marcas','cup-semanas','cup-sku-cab','cup-tabela','cup-rodape'].forEach(function(id){ var x=document.getElementById(id); if(x) x.innerHTML=''; }); }
 
+  window.cupMes=function(m){ if(!_cup.dados) return; _cup.mes=m; recalcular(_cup.dados); pintar(); };
   window.cupOrdenar=function(campo){
     if(_cup.ordem===campo) _cup.desc=!_cup.desc; else { _cup.ordem=campo; _cup.desc=true; }
     var el=document.getElementById('cup-tabela'); if(el&&_cup.dados) el.innerHTML=pintarTabela(_cup.dados);
@@ -14392,14 +14644,14 @@ window.finAbrirSku=function(chave){
     var antes=_cup.dados.marcados[id];
     if(!obj || OBJ_NOME[obj]===undefined) return;
     _cup.dados.marcados[id]=obj;
-    var el=document.getElementById('cup-campanhas'); if(el) el.innerHTML=pintarCampanhas(_cup.dados);
+    pintar();
     try{
       var r = await sb.from('cupom_objetivo').upsert({ promotion_id:id, objetivo:obj, atualizado_em:new Date().toISOString() }, { onConflict:'promotion_id' });
       if(r && r.error) throw r.error;
     }catch(e){
       console.error('[Cupons] objetivo', e);
       if(antes) _cup.dados.marcados[id]=antes; else delete _cup.dados.marcados[id];
-      if(el) el.innerHTML=pintarCampanhas(_cup.dados);
+      pintar();
       if(typeof showToast==='function') showToast('Não consegui salvar o objetivo: '+(e&&e.message||e));
     }
   };
@@ -14423,13 +14675,12 @@ window.finAbrirSku=function(chave){
       if(typeof showToast==='function') showToast('Não consegui salvar a marca: '+(e&&e.message||e));
     }
   };
-  window.cupPeriodo=function(v){ _cup.dias=Number(v)||30; _cup.dados=null; window.cupCarregar(); };
   window.cupCarregar=async function(){
     var el=document.getElementById('cup-corpo'); if(!el) return;
     if(_cup.carregando) return;
     _cup.carregando=true;
-    if(!_cup.dados){ el.innerHTML='<div class="fin-loading"><div class="fin-spinner"></div> Lendo campanhas e cupons…</div>'; limparResto(); }
-    try{ _cup.dados=await cupLer(_cup.dias); pintar(); }
+    if(!_cup.dados){ el.innerHTML='<div class="fin-loading"><div class="fin-spinner"></div> Lendo campanhas, cupons e seguidores…</div>'; limparResto(); }
+    try{ _cup.dados=await cupLer(); pintar(); }
     catch(e){ console.error('[Cupons]', e); limparResto(); el.innerHTML='<p class="fin-note">Não consegui ler os cupons: '+esc(e&&e.message||e)+'</p>'; }
     _cup.carregando=false;
   };
@@ -14441,16 +14692,13 @@ window.finAbrirSku=function(chave){
     _cup.dados=null;
     await window.cupCarregar();
   };
-  window._cup={ agregar:cupAgregar, semanas:cupSemanas, status:cupStatus, ritmo:cupRitmo, projecao:cupProjecao, objetivo:cupObjetivo,
-    marcaSku:cupMarcaSku, marcaCampanha:cupMarcaCampanha, estado:_cup };
+  window._cup={ status:cupStatus, ritmo:cupRitmo, projecao:cupProjecao, objetivo:cupObjetivo, acumulado:cupAcumulado, naJanela:cupNaJanela,
+    resumoMes:cupResumoMes, derivar:derivar, marcaSku:cupMarcaSku, marcaCampanha:cupMarcaCampanha, cobertura:cupCobertura, estado:_cup,
+    dados:function(){ return _cup.dados; } };
 })();
 </script>
 <style id="cup-css">
-#cup-kpis .kpi-grid{ grid-template-columns:repeat(auto-fit,minmax(190px,1fr)); }
-.cup-kpi-grupo{ margin-top:12px; }
-.cup-kpi-tit{ font-size:11px; font-weight:700; letter-spacing:.08em; text-transform:uppercase; color:var(--slate-600); margin-bottom:6px; }
-.cup-kpi-tit span{ font-weight:500; letter-spacing:0; text-transform:none; color:var(--green-600); margin-left:6px; }
-.cup-kpi-mudo .kpi-v{ color:var(--slate-200) !important; }
+
 .cup-periodo{ display:flex; justify-content:space-between; align-items:center; gap:10px; flex-wrap:wrap; margin:26px 0 4px; }
 #cup-tabela td, #cup-semanas td{ font-size:12.5px; }
 @media (min-width:769px){ #cup-tabela td:not(:first-child), #cup-tabela th, #cup-semanas td, #cup-semanas th{ white-space:nowrap; } }
@@ -14492,8 +14740,7 @@ window.finAbrirSku=function(chave){
 .cup-marcas-faixa{ display:flex; flex-wrap:wrap; gap:6px; }
 .cup-marcas-faixa button{ font-family:var(--font); font-size:12px; padding:6px 12px; border-radius:20px; border:1px solid var(--slate-100); background:var(--white); color:var(--slate-600); cursor:pointer; }
 .cup-marcas-faixa button.ativo{ background:var(--slate-900); border-color:var(--slate-900); color:var(--white); font-weight:600; }
-.cup-filtro-nota{ font-size:12px; color:var(--slate-600); background:var(--blue-50); border-radius:8px; padding:7px 10px; margin:4px 0 2px; }
-.cup-filtro-nota a{ color:var(--blue-600); }
+
 #cup-marcas td{ font-size:12.5px; }
 @media (min-width:769px){ #cup-marcas td, #cup-marcas th{ white-space:nowrap; } }
 #cup-marcas tbody tr:hover td{ background:var(--slate-50); }
@@ -14505,6 +14752,97 @@ window.finAbrirSku=function(chave){
   #cup-busca{ width:100% !important; }
   .cup-camps{ grid-template-columns:1fr; }
   .cup-periodo select{ width:100%; }
+}
+
+/* ═══ Cupons v3 (01/12/2026): mês, gráfico, campanhas no mês, sua página ═══ */
+#op-section-cupons{ max-width:100%; overflow-x:clip; }
+#op-section-cupons, #op-section-cupons *{ min-width:0; }
+.cup2-topo{ justify-content:space-between; flex-wrap:wrap; gap:10px; }
+.cup2-acoes{ display:flex; gap:10px; align-items:center; flex-wrap:wrap; }
+.cup2-acoes .cup-selo + .cup-selo{ padding-left:10px; border-left:1px solid var(--slate-100); }
+.cup2-cab{ display:flex; justify-content:space-between; align-items:center; gap:10px; flex-wrap:wrap; margin:22px 0 4px; }
+.cup2-sec{ margin-top:28px !important; }
+.cup2-meses{ display:flex; gap:4px; flex-wrap:wrap; background:var(--slate-50); padding:3px; border-radius:10px; }
+.cup2-meses button{ font-family:var(--font); font-size:12.5px; padding:6px 12px; border-radius:8px; border:0; background:transparent; color:var(--slate-600); cursor:pointer; }
+.cup2-meses button small{ font-size:10.5px; color:var(--slate-400); margin-left:3px; }
+.cup2-meses button.ativo{ background:var(--card); color:var(--slate-900); font-weight:600; box-shadow:0 1px 0 rgba(255,255,255,.04), 0 0 0 1px var(--slate-100); }
+.cup2-meses button.ativo small{ color:var(--brand-ink); }
+
+.cup2-kpis{ display:grid; grid-template-columns:repeat(6,minmax(0,1fr)); gap:10px; margin-top:10px; }
+.cup2-kpi{ display:flex; flex-direction:column; gap:3px; padding:14px 16px; border-radius:var(--radius);
+  background:linear-gradient(180deg,rgba(255,255,255,.028),rgba(255,255,255,0) 60%) var(--card); border:1px solid var(--slate-100); }
+.cup2-kpi-l{ font-size:10.5px; letter-spacing:.06em; text-transform:uppercase; color:var(--slate-400); font-weight:500; }
+.cup2-kpi > b{ font-size:24px; font-weight:600; letter-spacing:-.02em; line-height:1.15; color:#F4F6F8; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.cup2-kpi-d{ font-size:11.5px; color:var(--slate-400); line-height:1.45; }
+.cup2-kpi-coral > b{ color:var(--coral-500); }
+.cup2-kpi-verde > b{ color:var(--green-600); }
+.cup2-kpi-proj{ border-style:dashed; }
+.cup2-delta{ font-weight:600; font-size:11px; white-space:nowrap; }
+.cup2-bom{ color:var(--green-600); } .cup2-ruim{ color:var(--coral-500); } .cup2-neutro{ color:var(--slate-400); }
+.cup2-nota{ font-size:11.5px; color:var(--slate-400); line-height:1.55; margin:8px 0 0; }
+.cup2-ok{ color:var(--green-600); }
+
+.cup2-graf-box{ margin-top:14px; background:var(--card); border:1px solid var(--slate-100); border-radius:var(--radius); padding:12px 14px 10px; }
+.cup2-graf{ width:100%; height:auto; display:block; max-height:230px; }
+.cup2-eixo{ stroke:var(--slate-100); stroke-width:1; }
+.cup2-fundo{ fill:transparent; }
+.cup2-barra-g:hover .cup2-fundo{ fill:rgba(255,255,255,.025); }
+.cup2-barra-g.sel .cup2-fundo{ fill:rgba(91,164,236,.08); stroke:rgba(91,164,236,.35); stroke-width:1; }
+rect.cup2-b-seu, i.cup2-b-seu{ fill:var(--coral-500); background:var(--coral-500); }
+rect.cup2-b-pix, i.cup2-b-pix{ fill:#F4A89E; background:#F4A89E; opacity:.75; }
+rect.cup2-b-ml, i.cup2-b-ml{ fill:var(--green-600); background:var(--green-600); opacity:.85; }
+rect.cup2-b-proj{ fill:none; stroke:var(--coral-500); stroke-dasharray:4 3; stroke-width:1.2; opacity:.8; }
+i.cup2-b-proj{ border:1px dashed var(--coral-500); background:transparent; }
+.cup2-t-pct{ font-size:11.5px; fill:var(--slate-700); font-family:var(--font); font-weight:600; }
+.cup2-t-mes{ font-size:11.5px; fill:var(--slate-400); font-family:var(--font); }
+.cup2-barra-g.sel .cup2-t-mes{ fill:var(--slate-900); font-weight:600; }
+.cup2-leg{ display:flex; flex-wrap:wrap; gap:6px 16px; font-size:11px; color:var(--slate-400); margin-top:4px; }
+.cup2-leg span{ display:inline-flex; align-items:center; gap:6px; }
+.cup2-leg i{ display:inline-block; width:10px; height:10px; border-radius:2px; }
+
+.cup2-tab td{ font-size:12.5px; }
+@media (min-width:769px){ .cup2-tab td:not(:first-child), .cup2-tab th{ white-space:nowrap; } }
+.cup2-tab tr.cup2-grupo td{ background:var(--slate-50) !important; font-weight:600; color:var(--slate-700); font-size:12px; }
+.cup2-tab tr.cup2-grupo td small{ font-weight:400; color:var(--slate-400); margin-left:4px; }
+.cup2-tab tr.cup2-total td{ font-weight:600; color:var(--slate-900); border-top:1px solid var(--slate-200) !important; }
+.cup2-c-nome{ font-weight:500; color:var(--slate-900); }
+.cup2-c-pct{ font-family:var(--mono); font-size:11.5px; color:var(--brand-ink); margin-left:4px; }
+.cup2-c-sub{ font-size:11px; color:var(--slate-400); margin-top:2px; }
+.cup2-tab small{ color:var(--slate-400); }
+
+.cup2-lojas{ display:grid; grid-template-columns:repeat(auto-fill,minmax(240px,1fr)); gap:10px; margin-top:10px; }
+.cup2-loja{ background:var(--card); border:1px solid var(--slate-100); border-radius:var(--radius); padding:13px 14px; display:flex; flex-direction:column; gap:8px; }
+.cup2-loja-top{ display:flex; justify-content:space-between; gap:8px; align-items:baseline; }
+.cup2-loja-nome{ font-size:12.5px; font-weight:600; color:var(--slate-700); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.cup2-loja-marca{ font-size:10.5px; color:var(--brand-ink); white-space:nowrap; }
+.cup2-loja-num b{ font-size:24px; font-weight:600; letter-spacing:-.02em; color:#F4F6F8; }
+.cup2-loja-num span{ font-size:11px; color:var(--slate-400); margin-left:6px; }
+.cup2-spark{ width:100%; height:34px; display:block; }
+.cup2-spark polyline{ fill:none; stroke:var(--brand); stroke-width:1.6; vector-effect:non-scaling-stroke; }
+.cup2-loja-stats{ display:grid; grid-template-columns:repeat(3,1fr); gap:6px; padding-top:8px; border-top:1px solid var(--slate-50); }
+.cup2-loja-stats b{ display:block; font-family:var(--mono); font-size:13px; color:var(--slate-900); font-weight:600; }
+.cup2-loja-stats span{ font-size:10.5px; color:var(--slate-400); }
+.cup2-sub-tit{ font-size:11px; font-weight:700; letter-spacing:.08em; text-transform:uppercase; color:var(--slate-600); margin:18px 0 6px; display:flex; align-items:center; gap:8px; }
+.cup2-cob td.cup2-cob-ok b{ color:var(--green-600); }
+.cup2-cob td.cup2-cob-ag{ color:var(--blue-600); }
+.cup2-cob td.cup2-cob-falta b{ color:var(--coral-500); }
+.cup2-cob td.cup2-cob-falta{ color:var(--slate-400); }
+.cup2-dias{ display:flex; align-items:flex-end; gap:2px; height:26px; margin-top:8px; }
+.cup2-dias span{ flex:1; background:rgba(91,164,236,.45); border-radius:2px 2px 0 0; min-height:2px; }
+.cup2-oculta-cel{ }
+
+@media (max-width:1180px){ .cup2-kpis{ grid-template-columns:repeat(3,minmax(0,1fr)); } }
+@media (max-width:768px){
+  .cup2-kpis{ grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px; }
+  .cup2-kpi{ padding:12px; }
+  .cup2-kpi > b{ font-size:19px; }
+  .cup2-meses{ width:100%; overflow-x:auto; flex-wrap:nowrap; }
+  .cup2-meses button{ flex:none; }
+  .cup2-acoes{ width:100%; justify-content:space-between; }
+  .cup2-graf-box{ padding:10px 8px 8px; }
+  .cup2-lojas{ grid-template-columns:1fr; }
+  .cup2-oculta-cel{ display:none !important; }
+  .cup2-tab td > span{ white-space:normal !important; text-align:right; flex:1 1 auto; }
 }
 </style>
 
@@ -16792,7 +17130,7 @@ body.mb-apresenta .mb-filtros:hover{ opacity:1; }
   'use strict';
 
   // Containers cujas tabelas viram lista no celular.
-  var ALVOS = ['dash-produtos','ads-tabela','est-tabela','dre-tabela','cup-tabela','cup-semanas','cup-marcas','prm-tabela','estf-tabela',
+  var ALVOS = ['dash-produtos','ads-tabela','est-tabela','dre-tabela','cup-tabela','cup-semanas','cup-marcas','cup-corpo','prm-tabela','estf-tabela',
                'mrc-corpo','exp-ofensoras','exp-categorias'];
 
   // Rótulos do cabeçalho, com colspan expandido: a coluna 3 tem que casar com
