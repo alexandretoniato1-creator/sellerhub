@@ -284,7 +284,36 @@ td[contenteditable]:focus {
 /* Esconde lápis quando em foco */
 td[contenteditable]:focus::after { display:none; }
 /* Classe usada nos campos de histórico */
-
+.hist-editable {
+  outline:none;
+  cursor:text;
+  position:relative;
+  border:1px solid transparent;
+  border-radius:4px;
+  transition:border-color var(--transition), background var(--transition), box-shadow var(--transition);
+}
+.hist-editable:hover {
+  border-color:var(--coral-200);
+  background:var(--coral-50) !important;
+}
+.hist-editable:hover::after {
+  content:"✏";
+  position:absolute;
+  right:5px;
+  top:50%;
+  transform:translateY(-50%);
+  font-size:9px;
+  color:var(--coral-400);
+  pointer-events:none;
+  opacity:0.7;
+}
+.hist-editable:focus {
+  background:var(--coral-50) !important;
+  border-color:var(--coral-500);
+  box-shadow:inset 0 0 0 2px var(--coral-200), 0 0 0 3px rgba(216,90,48,0.08);
+  z-index:1;
+}
+.hist-editable:focus::after { display:none; }
 /* Preview do ML também */
 
 /* BUTTONS */
@@ -436,7 +465,8 @@ td[contenteditable]:focus::after { display:none; }
 .vg-kpi-value.pos { color:var(--green-600); }
 
 /* HIST table */
-
+.hist-editable { text-align:right; font-family:var(--mono); font-size:12px; cursor:text; outline:none; }
+.hist-editable:focus { background:var(--coral-50); box-shadow:inset 0 0 0 1px var(--coral-400); }
 .hist-month-label { font-size:13px; font-weight:500; color:var(--slate-700); white-space:nowrap; }
 /* COMPARATIVO */
 
@@ -14479,53 +14509,155 @@ window.finAbrirSku=function(chave){
 </style>
 
 <script>
-/* ═══════════════════════════════════════════════════════════════════════════
-   PROMOÇÕES — Catálogo → Promoções (14/10/2026). SÓ LEITURA do Mercado Livre.
+/* ═══ M.C. DO HUB — cópia fiel das funções do Hub de Precificação ═══════════
+   Origem: https://logbox-fin.github.io/hubprecificacao/ (fM, calcCMV, cAj,
+   cMarg, pvPix, pvMedio, calcMC, FT, FP, FC_DEFAULT), lidas em 01/12/2026.
+   NÃO EDITAR A CONTA AQUI. O OfficeLed só usa estas funções depois de conferir,
+   SKU por SKU, que no preço do Hub elas devolvem a mesma M.C. que o Hub gravou.
+   Se o Hub mudar a fórmula, a conferência falha e a M.C. na promoção some. */
+var HubMC=(function(){
+  var FT=[
+  {a:300,v:[5.65,6.85,8.15,12.95,14.95,16.95,19.05,21.65]},
+  {a:500,v:[5.95,6.95,8.25,13.85,16.15,18.15,20.45,23.25]},
+  {a:1000,v:[6.05,7.15,8.45,14.45,16.85,19.05,21.35,24.45]},
+  {a:1500,v:[6.15,7.35,8.65,14.75,17.15,19.45,21.75,25.45]},
+  {a:2000,v:[6.25,7.45,8.75,15.05,17.65,19.85,22.25,25.55]},
+  {a:3000,v:[6.35,8.65,9.15,16.45,19.15,21.65,24.35,27.05]},
+  {a:4000,v:[6.45,8.75,9.75,17.85,20.75,23.35,26.35,29.25]},
+  {a:5000,v:[6.55,8.85,10.25,19.75,22.85,26.05,29.25,32.45]},
+  {a:6000,v:[6.65,8.95,10.35,25.95,29.15,33.35,36.45,40.85]},
+  {a:7000,v:[6.75,9.05,10.45,27.55,31.65,36.75,40.85,45.25]},
+  {a:8000,v:[6.85,9.25,10.55,29.45,34.35,39.25,44.15,49.35]},
+  {a:9000,v:[6.95,9.35,10.65,30.25,35.25,40.35,45.35,50.75]},
+  {a:10000,v:[7.05,9.45,10.85,38.25,45.05,51.95,58.75,65.85]},
+  {a:11000,v:[7.05,9.65,11.05,41.65,48.55,55.45,62.35,69.35]},
+  {a:13000,v:[7.15,10.05,11.45,42.55,49.75,56.85,63.85,70.95]},
+  {a:15000,v:[7.25,10.25,11.65,45.55,52.95,60.55,68.15,75.65]},
+  {a:17000,v:[7.35,10.45,11.85,48.95,56.55,64.05,71.35,79.35]},
+  {a:20000,v:[7.45,10.65,12.05,55.15,64.35,73.55,82.75,91.95]},
+  {a:25000,v:[7.65,11.05,12.25,64.55,75.75,85.45,96.25,106.85]},
+  {a:30000,v:[7.75,11.25,12.45,66.45,76.05,86.25,97.15,107.85]},
+  {a:40000,v:[7.85,11.45,12.65,68.35,79.65,89.75,100.05,107.95]},
+  {a:50000,v:[7.95,11.65,12.85,70.95,81.85,92.85,103.45,111.65]},
+  {a:60000,v:[8.05,11.85,13.05,75.55,87.25,99.05,110.25,119.05]},
+  {a:70000,v:[8.15,12.05,13.25,80.95,93.75,105.95,118.05,127.45]},
+  {a:80000,v:[8.25,12.25,13.45,84.65,97.95,110.75,123.35,133.15]},
+  {a:90000,v:[8.35,12.45,13.65,94.05,108.35,122.95,136.95,147.85]},
+  {a:100000,v:[8.45,12.65,13.85,107.45,124.85,140.45,156.45,168.85]},
+  {a:125000,v:[8.55,12.85,14.05,120.15,138.95,156.95,174.85,188.85]},
+  {a:150000,v:[8.65,12.85,14.25,127.45,147.05,166.55,185.55,200.35]},
+  {a:999999,v:[8.75,12.85,14.45,167.05,193.35,218.45,243.45,262.85]}
+  ];
+  var FP=[0,19,49,79,100,120,150,200];
+  var FC_DEFAULT={icmsImp12:15.5,icmsImp18:18.5,icmsNacST:9.5,icmsNacSem:18.5,pisSaida:9.25,pisFrete:9.25,pisTar:9.25,pisAds:9.25,icmsFrete:12,precoFrete:78.99,pisEntrada:9.25,tktFaixas:[{limiar:50,tar:10,frete:4},{limiar:999999,tar:6,frete:6}],mgaFrete:5,mgaFreteFixo:5,mgaTar:9.9,mgAmarelo:15,mgVerde:18,shpFaixas:[{ate:79.99,frete:4,tar:20},{ate:99.99,frete:16,tar:14},{ate:199.99,frete:20,tar:14},{ate:999999,frete:26,tar:14}]};
+  var _fiscal={};
+  function getFC(){return Object.assign({},FC_DEFAULT,_fiscal||{});}
+  function fM(peso,preco){if(!peso||!preco)return 0;const row=FT.find(r=>peso<=r.a)||FT[FT.length-1];let fi=0;for(let i=FP.length-1;i>=0;i--){if(preco>=FP[i]){fi=i;break;}}return row.v[fi]||0;}
+  function calcCMV(p){const fc=getFC();const c=parseFloat(p.custo)||0,st=parseFloat(p.st)||0,ipi=(parseFloat(p.ipi)||0)/100,icms=(parseFloat(p.icms)||0)/100,temST=st>0,icmsZero=icms===0,pisPct=(fc.pisEntrada||9.25)/100;if(p.tipo==='Importado')return parseFloat(c.toFixed(4));
+  const usarRegST=temST||icmsZero;const pis=usarRegST?pisPct*(c+c*ipi):pisPct*(c-c*icms+c*ipi);return parseFloat((usarRegST?(c+st+c*ipi-pis):(c+c*ipi-pis-c*icms)).toFixed(4));}
+  function cAj(p,frete,tarP,reb,adsP,preco){const fc=getFC();const base=calcCMV(p),fr=parseFloat(frete)||0,pr=parseFloat(preco)||0,tar=(parseFloat(tarP)||0)/100,rb=parseFloat(reb)||0,ads=(parseFloat(adsP)||0)/100,pisFr=(fc.pisFrete||9.25)/100,pisTr=(fc.pisTar||9.25)/100,pisAd=(fc.pisAds||9.25)/100;return parseFloat((base-fr*pisFr-(pr*tar-rb)*pisTr-(pr*ads)*pisAd).toFixed(4));}
+  function cMarg(p,preco,frete,tarP,reb,adsP){const fc=getFC();if(!preco)return{r:'',p:''};const pr=parseFloat(preco)||0,fr=parseFloat(frete)||0,tar=(parseFloat(tarP)||0)/100,rb=parseFloat(reb)||0,ads=(parseFloat(adsP)||0)/100,aj=cAj(p,fr,tarP,rb,adsP,pr),icmsBase=(parseFloat(p.icms)||0),temST=(parseFloat(p.st)||0)>0,icmsZero=!p.tipo==='Importado'&&icmsBase===0,icmsSaidaPct=(temST||(!p.tipo==='Importado'&&icmsBase===0))?(fc.icmsNacST||9.45)/100:(p.tipo==='Importado'?(icmsBase===12?(fc.icmsImp12||15.5)/100:(fc.icmsImp18||18.5)/100):(icmsBase===0?(fc.icmsNacST||9.45)/100:(fc.icmsNacSem||18.5)/100)),icmsSaida=pr*icmsSaidaPct,pisSaida=(fc.pisSaida||9.25)/100*(pr-icmsSaida),ipiSaida=p.tipo==='Importado'?(pr*(parseFloat(p.ipi)||0)/100):0,mR=pr-aj-fr-(pr*tar-rb)-(pr*ads)-pisSaida-icmsSaida-ipiSaida;return{r:parseFloat(mR.toFixed(2)),p:parseFloat(pr>0?(mR/pr*100):0).toFixed(2)*1};}
+  function pvPix(pv,desc){return parseFloat((pv*(1-desc/100)).toFixed(2));}
+  function pvMedio(pv,desc,vend){const pvD=pvPix(pv,desc);return parseFloat((pv*(1-vend/100)+pvD*(vend/100)).toFixed(2));}
+  function calcMCmeli(p,d){
+    if(!p||!d)return null;
+    const preco=parseFloat(d.preco)||0;
+    if(!preco)return null;
+    const fr=fM(p.peso,preco), tar=parseFloat(d.tar)||0;
+    let precoCalc=preco;
+    const desc=parseFloat(d.pix_desc)||0,vend=parseFloat(d.pix_vend)||0;
+    if(desc&&vend)precoCalc=pvMedio(preco,desc,vend);
+    const reb=parseFloat(d.reb)||0,ads=parseFloat(d.ads)||0;
+    const m=cMarg(p,precoCalc,fr,tar,reb,ads);
+    return(m&&m.p!=='')?parseFloat(m.p):null;
+  }
+  /* ── o que o OfficeLed usa ── */
+  var est={prod:{}, md:{}, conferido:false, total:0, iguais:0, divergentes:[]};
+  function carregar(produtos, mdMeli, fiscal){
+    _fiscal=fiscal||{}; est.prod={}; est.md={};
+    (produtos||[]).forEach(function(p){ est.prod[p.sku]=p; });
+    (mdMeli||[]).forEach(function(d){ if(d.marketplace==='meli') est.md[d.sku]=d; });
+    // conferência: no preço do Hub, a conta daqui tem de dar a M.C. que o Hub gravou
+    est.total=0; est.iguais=0; est.divergentes=[];
+    Object.keys(est.md).forEach(function(sku){
+      var d=est.md[sku], p=est.prod[sku];
+      if(d.mc===null||d.mc===undefined||!p||!(parseFloat(d.preco)>0)) return;
+      est.total++;
+      var v=calcMCmeli(p,d);
+      if(v!==null && Math.abs(v-Number(d.mc))<=0.011) est.iguais++;
+      else est.divergentes.push({sku:sku, hub:Number(d.mc), aqui:v});
+    });
+    est.conferido=true;
+    return est;
+  }
+  /* M.C. (antes do ADS, igual ao resto do OfficeLed) num preço e rebate de oferta. */
+  function noPreco(sku, preco, rebate){
+    var d=est.md[sku], p=est.prod[sku];
+    if(!d||!p||!(preco>0)) return null;
+    if(est.divergentes.some(function(x){ return x.sku===sku; })) return null;
+    var v=calcMCmeli(p, Object.assign({}, d, {preco:preco, reb:(rebate===undefined||rebate===null)?d.reb:rebate}));
+    return v===null ? null : v + (Number(d.ads)||0);
+  }
+  /* faixas de cor da M.C., as mesmas do Hub (mgAmarelo / mgVerde) */
+  function faixas(){ var fc=getFC(); return { am:fc.mgAmarelo||15, vd:fc.mgVerde||18 }; }
+  return { carregar:carregar, noPreco:noPreco, faixas:faixas, estado:est, _calc:calcMCmeli };
+})();
 
-   Fonte: ml_promo_ofertas, gravada de hora em hora pela função ml-promo-itens
-   a partir de /seller-promotions/items/{item}: para cada anúncio ativo, todas
-   as promoções — a ativa, as propostas do ML e as disponíveis — com quanto do
-   desconto o ML banca (o REBATE, que volta como tarifa menor) e quanto você
-   banca. Cupom não entra aqui: tem a aba dele.
-
-     Promoção ativa   a de menor preço entre as ativas (é a que o comprador vê).
-     Você recebe      preço da promoção + rebate do ML, por venda.
-     Oferta atrativa  com rebate, ainda não ativa, e que deixa você receber o
-                      mesmo ou mais por venda sem subir o preço para o comprador
-                      (a avaliação é feita na função; aqui só se mostra).
-     Pix 100% ML      desconto só no Pix, todo bancado pelo ML.
-
-   A M.C. ao lado é a do Hub de Precificação, no preço de lá: nada de margem
-   recalculada no preço da promoção (a fórmula continua uma só, no Hub).
-   ═══════════════════════════════════════════════════════════════════════════ */
 (function PromocoesModule(){
-  var CONTA='Logbox', SEM_MARCA='(sem marca)';
-  var _p={ dados:null, carregando:false, marca:'todas', busca:'', filtro:'todos', ordem:'padrao', desc:true, aberto:{} };
+/* ═══════════════════════════════════════════════════════════════════════════
+   PROMOÇÕES — Catálogo → Promoções. v2 (01/12/2026). SÓ LEITURA do Mercado Livre.
+
+   Fonte: ml_promo_ofertas, gravada de hora em hora pela função ml-promo-itens a
+   partir de /seller-promotions/items/{item}: para cada anúncio ativo, todas as
+   promoções (a ativa, as propostas do ML e as disponíveis) com quanto do
+   desconto o ML banca (REBATE, volta como tarifa menor). Cupom tem aba própria.
+
+     Promoção ativa   a de menor preço entre as ativas (a que o comprador vê).
+     Você recebe      preço da promoção + rebate do ML, por venda. Sempre um VALOR;
+                      a diferença contra hoje aparece à parte ("vs hoje").
+     Oferta atrativa  com rebate, ainda não ativa, e que deixa você receber o mesmo
+                      ou mais sem subir o preço (a avaliação é da função; aqui só
+                      se mostra e se estima quanto vale no mês).
+     Vale no mês      diferença por venda × vendas por dia (últimos 30 dias) ×
+                      dias que a oferta ainda dura (até 30).
+     M.C.             a do Hub de Precificação. No preço da promoção ela é calculada
+                      com a MESMA conta do Hub (HubMC), só depois de conferir que no
+                      preço do Hub a conta daqui devolve a M.C. que o Hub gravou.
+   ═══════════════════════════════════════════════════════════════════════════ */
+  var CONTA='Logbox', SEM_MARCA='(sem marca)', DIA=86400000;
+  var _p={ dados:null, carregando:false, marca:'todas', busca:'', filtro:'todos', ordem:'padrao', desc:true,
+           aberto:{}, progAberto:{}, gav:{}, rebAberto:false, falhasAberto:false };
   var STATUS={ started:'Ativa', programada:'Programada', pending:'Proposta do ML', candidate:'Disponível' };
-  function st(o){ return o.programada ? 'programada' : o.status; }
   var TIPO={ SMART:'Co-participação', PRICE_MATCHING:'Preço competitivo', DEAL:'Campanha do ML', LIGHTNING:'Relâmpago',
-    PRICE_DISCOUNT:'Desconto próprio', SELLER_CAMPAIGN:'Campanha sua', BANK:'Desconto no Pix', UNHEALTHY_STOCK:'Estoque parado (Full)' };
+    PRICE_DISCOUNT:'Desconto próprio', SELLER_CAMPAIGN:'Campanha sua', BANK:'Desconto no Pix', UNHEALTHY_STOCK:'Estoque parado (Full)',
+    DOD:'Oferta do dia', MARKETPLACE_CAMPAIGN:'Campanha do ML', VOLUME:'Desconto por quantidade', PRE_NEGOTIATED:'Pré-acordado' };
+  function st(o){ return o.programada ? 'programada' : o.status; }
 
   function esc(t){ return String(t==null?'':t).replace(/[&<>"']/g,function(c){ return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]; }); }
   function n(v){ return (v===null||v===undefined||v===''||!isFinite(Number(v))) ? null : Number(v); }
   function fR(v){ return n(v)===null ? '—' : 'R$ '+Number(v).toLocaleString('pt-BR',{minimumFractionDigits:2,maximumFractionDigits:2}); }
+  function fR0(v){ return n(v)===null ? '—' : 'R$ '+Math.round(Number(v)).toLocaleString('pt-BR'); }
   function fP(v,c){ return n(v)===null ? '—' : Number(v).toFixed(c===undefined?1:c).replace('.',',')+'%'; }
   function fDif(v){ if(n(v)===null) return '—'; if(Math.abs(v)<0.005) return 'R$ 0,00'; return (v>0?'+':'−')+'R$ '+Math.abs(v).toLocaleString('pt-BR',{minimumFractionDigits:2,maximumFractionDigits:2}); }
-  function diaBR(iso){ if(!iso) return null; var d=new Date(new Date(iso).getTime()-3*3600000); return String(d.getUTCDate()).padStart(2,'0')+'/'+String(d.getUTCMonth()+1).padStart(2,'0'); }
-  /* Janela de oferta programada, no horário de Brasília: "17/10 das 12h às 0h". */
+  function fPP(v){ if(n(v)===null) return '—'; return (v>0?'+':v<0?'−':'')+Math.abs(v).toFixed(1).replace('.',',')+' p.p.'; }
+  function brt(iso){ return new Date(new Date(iso).getTime()-3*3600000); }
+  function diaBR(iso){ if(!iso) return null; var d=brt(iso); return String(d.getUTCDate()).padStart(2,'0')+'/'+String(d.getUTCMonth()+1).padStart(2,'0'); }
+  function hojeISO(){ return new Date().toLocaleDateString('en-CA',{timeZone:'America/Sao_Paulo'}); }
   function janela(ini, fim){
     if(!ini) return null;
-    var a=new Date(new Date(ini).getTime()-3*3600000), b=fim?new Date(new Date(fim).getTime()+1000-3*3600000):null;
+    var a=brt(ini), b=fim?new Date(new Date(fim).getTime()+1000-3*3600000):null;
     var h=function(d){ var m=d.getUTCMinutes(); return d.getUTCHours()+'h'+(m?String(m).padStart(2,'0'):''); };
     if(!b) return 'a partir de '+diaBR(ini)+' '+h(a);
     var horas=(b-a)/3600000;
     if(horas<=24) return diaBR(ini)+' das '+h(a)+' às '+h(b);
-    return 'de '+diaBR(ini)+' a '+diaBR(fim);
+    return diaBR(ini)+' a '+diaBR(fim);
   }
+  function diasAte(iso){ if(!iso) return null; return (new Date(iso).getTime()-Date.now())/DIA; }
   function marcaSku(sku, mapa){ if(!sku) return null; if(mapa[sku]) return mapa[sku]; var pai=String(sku).replace(/-[A-Z]{2}$/,''); return (pai!==sku&&mapa[pai])||null; }
+  function linkPromo(item){ return 'https://vendedores.mercadolivre.com.br/anuncios/lista/promos?page=1&search='+encodeURIComponent(String(item||'').replace(/^MLB/i,'')); }
 
   /* Monta a visão por anúncio. Função pura (o teste confere). */
-  function prmMontar(anuncios, ofertas, mapa, fimDe, mcDe){
+  function prmMontar(anuncios, ofertas, mapa, fimDe, mcDe, vendaDia){
     var por={}; (ofertas||[]).forEach(function(o){ (por[o.item_id]=por[o.item_id]||[]).push(o); });
     return (anuncios||[]).map(function(a){
       var L=(por[a.item_id]||[]).map(function(o){
@@ -14541,217 +14673,567 @@ window.finAbrirSku=function(chave){
       var ofertas=L.filter(function(o){ return o.status!=='started' && !o.programada && o.meli_pct>0; })
         .sort(function(x,y){ return (y.atrativa?1:0)-(x.atrativa?1:0) || (n(y.dif_recebe)||-1e9)-(n(x.dif_recebe)||-1e9); });
       var orig=n(a.preco_original) || (L[0]&&L[0].preco_original) || n(a.preco);
-      var sku=a.sku||null;
-      return { item_id:a.item_id, sku:sku, titulo:a.titulo||'', marca:marcaSku(sku,mapa)||SEM_MARCA,
+      var sku=a.sku||null, vd=(vendaDia&&vendaDia[a.item_id])||0;
+      var o={ item_id:a.item_id, sku:sku, titulo:a.titulo||'', marca:marcaSku(sku,mapa)||SEM_MARCA,
         preco_cheio: (A&&A.preco_original) || orig, ativa:A, outrasAtivas:ativas.slice(1), pix:pix, ofertas:ofertas, programadas:programadas, todas:L,
-        atrativas:ofertas.filter(function(o){ return o.atrativa; }),
+        atrativas:ofertas.filter(function(x){ return x.atrativa; }),
         rebate: A ? A.rebate_rs : 0, rebatePct: A ? A.meli_pct : 0, recebe: A ? A.recebe : null,
         descPct: A && A.preco_original ? 100*(A.preco_original-A.preco)/A.preco_original : null,
-        mc: mcDe ? mcDe(sku, a.item_id) : null };
+        vendaDia: vd, mcHub: null, mcPromo: null };
+      if(mcDe){
+        var m=mcDe(sku, a.item_id);
+        o.mcHub = m ? m.mc : null; o._noPreco = m ? m.noPreco : null;
+        o.mcPromo = (m && A) ? m.noPreco(A.preco, A.rebate_rs) : null;
+        L.forEach(function(x){ x.mc = (m && x.defineP) ? m.noPreco(x.preco, x.rebate_rs) : null; });
+      }
+      // quanto vale aceitar a melhor oferta atrativa (no mês ou até ela acabar)
+      o.ganhoMes=0; o.melhor=null;
+      o.atrativas.forEach(function(x){
+        var dias=Math.max(0, Math.min(30, x.fimEf ? diasAte(x.fimEf) : 30));
+        x.ganho = (n(x.dif_recebe)||0) * vd * dias; x.diasGanho=dias;
+        if(!o.melhor || x.ganho>o.melhor.ganho) o.melhor=x;
+      });
+      if(o.melhor) o.ganhoMes=o.melhor.ganho;
+      // vence logo: a ativa termina em até 3 dias
+      var dA = A && A.fimEf ? diasAte(A.fimEf) : null;
+      o.venceEm = dA; o.vence = dA!==null && dA<=3;
+      o.semFila = o.vence && !o.programadas.length && !o.outrasAtivas.some(function(x){ return !x.fimEf || diasAte(x.fimEf)>3; });
+      // no preço cheio com oferta com rebate esperando
+      o.cheioComOferta = !A && o.ofertas.some(function(x){ return x.defineP; });
+      // promoção sem rebate quando existe oferta com rebate
+      var comReb=o.ofertas.filter(function(x){ return x.defineP; }).sort(function(x,y){ return (n(y.recebe)||0)-(n(x.recebe)||0); });
+      o.semRebMelhor = (A && !(o.rebate>0) && comReb.length) ? comReb[0] : null;
+      return o;
     });
+  }
+
+  /* Agrupa os anúncios do mesmo SKU (item 7). */
+  function porSku(L){
+    var g={}, ordem=[];
+    L.forEach(function(o){ var k=o.sku||('item:'+o.item_id); if(!g[k]){ g[k]={ chave:k, sku:o.sku, itens:[] }; ordem.push(k); } g[k].itens.push(o); });
+    return ordem.map(function(k){
+      var G=g[k], I=G.itens, P=I[0];
+      I.forEach(function(o){ if(o.atrativas.length>P.atrativas.length || (o.rebate>P.rebate && o.atrativas.length===P.atrativas.length)) P=o; });
+      G.principal=P; G.marca=P.marca; G.titulo=P.titulo;
+      G.atrativas=I.reduce(function(s,o){ return s+o.atrativas.length; },0);
+      G.ganhoMes=I.reduce(function(s,o){ return s+o.ganhoMes; },0);
+      G.rebate=Math.max.apply(null,I.map(function(o){ return o.rebate||0; }));
+      G.recebe=P.recebe; G.preco_cheio=P.preco_cheio; G.descPct=P.descPct; G.mcPromo=P.mcPromo; G.mcHub=P.mcHub;
+      G.vence=I.some(function(o){ return o.vence; }); G.semFila=I.some(function(o){ return o.semFila; });
+      G.vendaDia=I.reduce(function(s,o){ return s+o.vendaDia; },0);
+      G.ofertas=I.reduce(function(s,o){ return s+o.ofertas.length; },0);
+      G.venceEm=Math.min.apply(null,I.map(function(o){ return o.venceEm===null?1e9:o.venceEm; }));
+      return G;
+    });
+  }
+
+  async function hubDados(){
+    var h={ apikey:HUB_SUPA_KEY, Authorization:'Bearer '+HUB_SUPA_KEY };
+    async function todas(p){ var out=[], o=0; for(;;){ var r=await fetch(HUB_SUPA_URL+'/rest/v1/'+p+'&offset='+o+'&limit=1000',{headers:h}); if(!r.ok) throw new Error('Hub '+r.status); var j=await r.json(); out=out.concat(j); if(j.length<1000) break; o+=1000; } return out; }
+    var r=await Promise.all([
+      todas('produtos?select=sku,tipo,st,ipi,icms,custo,peso&order=id.asc'),
+      todas('marketplace_dados?select=sku,marketplace,preco,tar,reb,ads,pix_desc,pix_vend,mc&marketplace=eq.meli&order=id.asc'),
+      todas('config?select=chave,valor&chave=eq.lb_fiscal')
+    ]);
+    return { produtos:r[0], md:r[1], fiscal:(r[2][0]&&r[2][0].valor)||{} };
   }
 
   async function prmLer(){
     var snap=await sb.from('ml_anuncios').select('data').eq('conta',CONTA).order('data',{ascending:false}).limit(1).single();
     var dSnap=snap.data && snap.data.data;
+    var d30=new Date(Date.now()-30*DIA).toISOString().slice(0,10);
+    var hoje=hojeISO(), m0=hoje.slice(0,7)+'-01';
+    var dReb=new Date(Date.UTC(+hoje.slice(0,4), +hoje.slice(5,7)-1-4, 1)).toISOString().slice(0,10);
     var r=await Promise.all([
       sbTodas(function(a,b){ return sbP('ml_promo_ofertas','*').eq('conta',CONTA).eq('ativo',true).order('item_id',{ascending:true}).order('chave',{ascending:true}).range(a,b); }, 'promo/ofertas'),
       sbTodas(function(a,b){ return sbP('ml_anuncios','item_id,sku,titulo,preco,status').eq('conta',CONTA).eq('data',dSnap||'2099-01-01').eq('status','active').order('item_id',{ascending:true}).range(a,b); }, 'promo/anuncios'),
       sbTodas(function(a,b){ return sbP('skus','sku,marca').eq('conta',CONTA).order('sku',{ascending:true}).range(a,b); }, 'promo/marcas'),
       sb.from('ml_promocoes').select('promotion_id,fim').eq('conta',CONTA).neq('tipo','SELLER_COUPON_CAMPAIGN'),
-      sb.from('ml_promo_sync').select('*').eq('conta',CONTA).limit(1)
+      sb.from('ml_promo_sync').select('*').eq('conta',CONTA).limit(1),
+      sbTodas(function(a,b){ return sbP('ml_vendas','item_id,data,unidades').eq('conta',CONTA).gte('data',d30).order('data',{ascending:false}).order('item_id',{ascending:true}).range(a,b); }, 'promo/vendas30'),
+      sbTodas(function(a,b){ return sbP('ml_descontos_dia','data,item_id,sku,rebate,ped_rebate,pedidos').eq('conta',CONTA).gte('data',dReb).order('data',{ascending:false}).order('item_id',{ascending:true}).range(a,b); }, 'promo/rebate')
     ]);
     var e=r.find(function(x){ return x && x.error; }); if(e) throw e.error;
     var mapa={}; (r[2].data||[]).forEach(function(x){ if(x.marca) mapa[x.sku]=x.marca; });
     var fimDe={}; (r[3].data||[]).forEach(function(x){ fimDe[x.promotion_id]=x.fim; });
-    var hub={}, links={};
+    // vendas por dia de cada anúncio, nos últimos 30 dias (dias com e sem venda)
+    var un={}; (r[5].data||[]).forEach(function(v){ un[v.item_id]=(un[v.item_id]||0)+(Number(v.unidades)||0); });
+    var vendaDia={}; Object.keys(un).forEach(function(k){ vendaDia[k]=un[k]/30; });
+    // M.C.: Hub (mesma conta, conferida)
+    var hub={}, links={}, mcEstado=null;
     try{ if(typeof hubMcCarregar==='function') hub=await hubMcCarregar()||{}; if(typeof hubLinksCarregar==='function') links=await hubLinksCarregar()||{}; }catch(x){}
+    try{ var hd=await hubDados(); mcEstado=HubMC.carregar(hd.produtos, hd.md, hd.fiscal); }catch(x){ console.warn('[Promoções] Hub', x); mcEstado=null; }
+    var mcOk = !!(mcEstado && mcEstado.total && mcEstado.iguais/mcEstado.total>=0.9);
     function mcDe(sku, item){
       if(typeof hubResolver!=='function') return null;
       var h=hubResolver(hub, links, sku, sku||('item:'+item), 'meli');
-      return h ? hubMcPre(h.entry) : null;
+      if(!h) return null;
+      return { mc:hubMcPre(h.entry), noPreco:function(preco, reb){ return mcOk ? HubMC.noPreco(h.skuHub, preco, reb) : null; } };
     }
-    var linhas=prmMontar(r[1].data||[], r[0].data||[], mapa, fimDe, mcDe);
+    var linhas=prmMontar(r[1].data||[], r[0].data||[], mapa, fimDe, mcDe, vendaDia);
     var marcas=Array.from(new Set(Object.keys(mapa).map(function(k){ return mapa[k]; }))).sort(function(a,b){ return a.localeCompare(b,'pt-BR'); });
-    return { linhas:linhas, marcas:marcas, sync:(r[4].data&&r[4].data[0])||null };
+    return { linhas:linhas, marcas:marcas, mapa:mapa, sync:(r[4].data&&r[4].data[0])||null, rebate:r[6].data||[], mc:mcEstado, mcOk:mcOk, hoje:hoje, m0:m0 };
   }
 
+  /* ── filtros ── */
+  var FILTROS=[['todos','Todos os anúncios'],['atrativa','Com oferta que vale a pena'],['vence','Promoção vence em até 3 dias'],['cheio','No preço cheio, com oferta esperando'],
+    ['semRebMelhor','Sem rebate, com opção melhor'],['programada','Com oferta programada'],['rebate','Com rebate ativo'],['semRebate','Promoção sem rebate'],['semPromo','Sem promoção ativa']];
+  function passa(o){
+    var f=_p.filtro;
+    if(f==='atrativa') return o.atrativas.length>0;
+    if(f==='vence') return o.vence;
+    if(f==='cheio') return o.cheioComOferta;
+    if(f==='semRebMelhor') return !!o.semRebMelhor;
+    if(f==='rebate') return o.rebate>0;
+    if(f==='semRebate') return !!o.ativa && !(o.rebate>0);
+    if(f==='semPromo') return !o.ativa;
+    if(f==='programada') return o.programadas.length>0;
+    return true;
+  }
+  function daMarca(c){ return c.linhas.filter(function(o){ return _p.marca==='todas' || o.marca===_p.marca; }); }
   function filtrar(c){
-    var q=_p.busca.toLowerCase();
-    return c.linhas.filter(function(o){
-      if(_p.marca!=='todas' && o.marca!==_p.marca) return false;
-      if(q && String(o.sku||'').toLowerCase().indexOf(q)<0 && o.titulo.toLowerCase().indexOf(q)<0 && o.item_id.toLowerCase().indexOf(q)<0) return false;
-      if(_p.filtro==='atrativa') return o.atrativas.length>0;
-      if(_p.filtro==='rebate') return o.rebate>0;
-      if(_p.filtro==='semRebate') return !!o.ativa && !(o.rebate>0);
-      if(_p.filtro==='semPromo') return !o.ativa;
-      if(_p.filtro==='programada') return o.programadas.length>0;
-      return true;
+    var q=_p.busca.toLowerCase().trim();
+    return daMarca(c).filter(function(o){
+      if(q && String(o.sku||'').toLowerCase().indexOf(q)<0 && o.titulo.toLowerCase().indexOf(q)<0 && o.item_id.toLowerCase().indexOf(q)<0
+         && !o.todas.some(function(x){ return String(x.nome||'').toLowerCase().indexOf(q)>=0; })) return false;
+      return passa(o);
     });
   }
 
-  function kpi(rot,val,sub,cor,destaque){
-    return '<div class="kpi'+(destaque?' destaque':'')+'"><div class="kpi-l">'+rot+'</div><div class="kpi-v"'+(cor?' style="color:'+cor+'"':'')+'>'+val+'</div><div class="kpi-d">'+(sub||'')+'</div></div>';
+  /* ── pedaços de tela ── */
+  function chipStatus(o){ var s=st(o); return '<span class="prm-chip prm-st-'+esc(s)+'">'+esc(STATUS[s]||s)+'</span>'; }
+  function validade(o){ if(o.programada) return janela(o.inicio, o.fim)||'data não informada'; var f=diaBR(o.fimEf); return f ? 'até '+f : ''; }
+  function btnLink(item, rot){ return '<button type="button" class="prm-link" data-item="'+esc(item)+'" onclick="event.stopPropagation();prmCopiarLink(this.dataset.item,this)" title="Copia o link da página de promoções deste anúncio no Mercado Livre">'+(rot||'⧉ Copiar link')+'</button>'; }
+  function mcCel(v, hub){
+    if(v===null||v===undefined) return '<span class="prm-cinza" title="'+(hub!==null&&hub!==undefined?'M.C. do Hub no preço do Hub: '+fP(hub):'Sem plano no Hub')+'">'+(hub!==null&&hub!==undefined?fP(hub)+' <small>Hub</small>':'—')+'</span>';
+    var F=(typeof HubMC!=='undefined'&&HubMC.faixas)?HubMC.faixas():{am:15,vd:18};
+    var cls = v<F.am ? 'prm-neg' : v<F.vd ? 'prm-amb' : 'prm-pos';
+    return '<span class="'+cls+'" title="M.C. no preço da promoção, com a conta do Hub'+(hub!==null&&hub!==undefined?' · no preço do Hub: '+fP(hub):'')+'">'+fP(v)+'</span>';
   }
-  function pintarKpis(L){
+
+  function pintarKpis(L, c){
+    var atr=L.filter(function(o){ return o.atrativas.length; });
+    var ganho=atr.reduce(function(s,o){ return s+o.ganhoMes; },0);
+    var vence=L.filter(function(o){ return o.vence; }), semFila=vence.filter(function(o){ return o.semFila; }).length;
+    var cheio=L.filter(function(o){ return o.cheioComOferta; }).length;
+    var semRebM=L.filter(function(o){ return !!o.semRebMelhor; }).length;
+    var reb=rebateResumo(c);
+    function k(f,rot,val,sub,cls){ return '<button type="button" class="prm-kpi'+(cls?' '+cls:'')+(_p.filtro===f?' on':'')+'" onclick="prmKpi(\''+f+'\')"><span class="prm-kpi-l">'+rot+'</span><b>'+val+'</b><span class="prm-kpi-d">'+sub+'</span></button>'; }
     var comReb=L.filter(function(o){ return o.rebate>0; });
     var medio=comReb.length ? comReb.reduce(function(s,o){ return s+o.rebatePct; },0)/comReb.length : null;
     var medioRs=comReb.length ? comReb.reduce(function(s,o){ return s+o.rebate; },0)/comReb.length : null;
-    var atr=L.reduce(function(s,o){ return s+o.atrativas.length; },0);
-    var ofs=L.reduce(function(s,o){ return s+o.ofertas.length; },0);
-    var props=L.reduce(function(s,o){ return s+o.ofertas.filter(function(x){ return x.status==='pending'; }).length; },0);
     var progs=L.reduce(function(s,o){ return s+o.programadas.length; },0);
-    var semPromo=L.filter(function(o){ return !o.ativa; }).length;
-    var pix=L.filter(function(o){ return o.pix; }).length;
-    return '<div class="kpi-grid" id="prm-kpis">'
-      +kpi('Ofertas atrativas', String(atr), atr?'em '+L.filter(function(o){ return o.atrativas.length; }).length+' anúncio(s) · comparadas com a ativa':'nenhuma agora', atr?'var(--coral-500)':null, true)
-      +kpi('Com rebate do ML', comReb.length+' de '+L.length, 'anúncios com promoção ativa em que o ML banca parte', 'var(--green-600)')
-      +kpi('Rebate médio', fP(medio), medioRs!==null?fR(medioRs)+' por venda, em média':'', 'var(--green-600)')
-      +kpi('Programadas', String(progs), 'ofertas que você já aceitou e ainda não começaram', progs?'var(--blue-600)':null)
-      +kpi('Ofertas com rebate', String(ofs), (props?props+' proposta(s) do ML · ':'')+(ofs-props)+' disponível(is), ainda não aceitas')
-      +kpi('Pix 100% ML', String(pix), 'anúncios com desconto no Pix todo bancado pelo ML')
-      +kpi('Sem promoção ativa', String(semPromo), 'anúncios vendendo no preço cheio')
+    return '<div class="prm-kpis">'
+      +k('atrativa','Ofertas que valem a pena', String(atr.reduce(function(s,o){ return s+o.atrativas.length; },0)), atr.length?'≈ '+fR0(ganho)+' a mais no mês · '+atr.length+' anúncio(s)':'nenhuma agora', atr.length?'prm-kpi-atr':'')
+      +k('vence','Vencem em até 3 dias', String(vence.length), vence.length?(semFila?'<b class="prm-neg">'+semFila+' sem nada na fila</b> · voltam ao preço cheio':'todos têm outra na fila'):'nenhuma', semFila?'prm-kpi-alerta':'')
+      +k('cheio','No preço cheio com oferta', String(cheio), cheio?'têm oferta com rebate esperando':'nenhum', '')
+      +k('semRebMelhor','Sem rebate, com opção melhor', String(semRebM), semRebM?'promoção ativa sem rebate e oferta com rebate disponível':'nenhum', '')
+      +'<button type="button" class="prm-kpi prm-kpi-reb" onclick="prmRebate(true)"><span class="prm-kpi-l">Rebate pago pelo ML</span><b class="prm-pos">'+fR0(reb.d30)+'</b><span class="prm-kpi-d">últimos 30 dias · '+reb.rotAnt+' '+fR0(reb.mesAnt)+' · ver detalhe</span></button>'
+      +'</div>'
+      +'<div class="prm-resumo">'
+        +'<span><b>'+comReb.length+'</b> de '+L.length+' com rebate</span>'
+        +'<span>rebate médio <b>'+fP(medio)+'</b>'+(medioRs!==null?' ('+fR(medioRs)+'/venda)':'')+'</span>'
+        +'<button type="button" onclick="prmKpi(\'programada\')"><b>'+progs+'</b> programadas</button>'
+        +'<span><b>'+L.filter(function(o){ return o.pix; }).length+'</b> Pix 100% ML</span>'
+        +'<button type="button" onclick="prmKpi(\'semPromo\')"><b>'+L.filter(function(o){ return !o.ativa; }).length+'</b> sem promoção</button>'
       +'</div>';
   }
-  function chipStatus(o){ var s=st(o); return '<span class="prm-chip prm-st-'+esc(s)+'">'+esc(STATUS[s]||s)+'</span>'; }
-  function validade(o){ if(o.programada) return janela(o.inicio, o.fim)||'data não informada'; var f=diaBR(o.fimEf); return f ? 'até '+f : ''; }
+
+  /* Programadas agrupadas por campanha (item 3) */
   function pintarProgramadas(L){
-    var itens=[]; L.forEach(function(o){ o.programadas.forEach(function(x){ itens.push([o,x]); }); });
-    if(!itens.length) return '';
-    itens.sort(function(a,b){ return String(a[1].inicio||'z').localeCompare(String(b[1].inicio||'z')); });
-    return '<div class="sec-title">Programadas <span class="prm-sec-sub">você já aceitou, ainda não começaram</span></div>'
-      +'<div class="prm-prog">'+itens.map(function(p){
-        var o=p[0], x=p[1];
-        return '<div class="prm-prog-l" data-item="'+esc(o.item_id)+'" data-chave="'+esc(x.chave)+'">'
-          +'<div class="prm-prog-q">'+esc(validade(x))+'</div>'
-          +'<div class="prm-prog-p"><span class="prm-sku">'+esc(o.sku||o.item_id)+'</span> <span class="prm-sub">'+esc(o.titulo)+'</span><div class="prm-tipo">'+esc(x.nome)+'</div></div>'
-          +'<div class="prm-prog-n"><b>'+fR(x.preco)+'</b><span>preço'+(o.ativa?' (hoje '+fR(o.ativa.preco)+')':'')+'</span></div>'
-          +'<div class="prm-prog-n"><b style="color:var(--green-600)">'+fR(x.rebate_rs)+'</b><span>ML banca ('+fP(x.meli_pct)+')</span></div>'
-          +'<div class="prm-prog-n"><b>'+(x.dif_recebe!==null?fDif(x.dif_recebe):fR(x.recebe))+'</b><span>'+(x.dif_recebe!==null?'você recebe × hoje':'você recebe')+'</span></div>'
+    var grupos={}, ordem=[];
+    L.forEach(function(o){ o.programadas.forEach(function(x){
+      var k=(x.nome||'')+'|'+(x.inicio||'')+'|'+(x.fim||'');
+      if(!grupos[k]){ grupos[k]={ k:k, nome:x.nome, tipo:x.tipo, inicio:x.inicio, fim:x.fim, itens:[] }; ordem.push(k); }
+      grupos[k].itens.push([o,x]);
+    }); });
+    if(!ordem.length) return '';
+    var G=ordem.map(function(k){ return grupos[k]; }).sort(function(a,b){ return String(a.inicio||'z').localeCompare(String(b.inicio||'z')); });
+    var total=G.reduce(function(s,g){ return s+g.itens.length; },0);
+    return '<div class="prm-sec"><div class="sec-title">Programadas <span class="prm-sec-sub">'+total+' oferta(s) já aceitas em '+G.length+' campanha(s), ainda não começaram</span></div>'
+      +'<div class="prm-prog">'+G.map(function(g){
+        var ab=!!_p.progAberto[g.k], reb=g.itens.reduce(function(s,p){ return s+(p[1].rebate_rs||0); },0)/g.itens.length;
+        var hoje=g.inicio && diasAte(g.inicio)<1;
+        return '<div class="prm-prog-g'+(ab?' aberto':'')+'">'
+          +'<button type="button" class="prm-prog-cab" data-k="'+esc(g.k)+'" onclick="prmProg(this.dataset.k)">'
+            +'<span class="prm-prog-q'+(hoje?' hoje':'')+'">'+(hoje?'⚡ ':'')+esc(janela(g.inicio,g.fim)||'data não informada')+'</span>'
+            +'<span class="prm-prog-nome">'+esc(g.nome)+'<small>'+esc(TIPO[g.tipo]||g.tipo||'')+'</small></span>'
+            +'<span class="prm-prog-n"><b>'+g.itens.length+'</b> anúncio'+(g.itens.length>1?'s':'')+'</span>'
+            +'<span class="prm-prog-n"><b class="prm-pos">'+fR(reb)+'</b> ML banca, em média</span>'
+            +'<span class="prm-seta">'+(ab?'▾':'▸')+'</span>'
+          +'</button>'
+          +(ab?'<div class="prm-prog-lista">'+g.itens.map(function(p){
+              var o=p[0], x=p[1];
+              return '<div class="prm-prog-l"><span class="prm-sku">'+esc(o.sku||o.item_id)+'</span><span class="prm-sub">'+esc(o.titulo)+'</span>'
+                +'<span class="prm-num"><b>'+fR(x.preco)+'</b><small>'+(o.ativa?'hoje '+fR(o.ativa.preco):'preço')+'</small></span>'
+                +'<span class="prm-num"><b class="prm-pos">'+fR(x.rebate_rs)+'</b><small>ML banca ('+fP(x.meli_pct)+')</small></span>'
+                +'<span class="prm-num"><b>'+fR(x.recebe)+'</b><small>'+(x.dif_recebe!==null?'vs hoje '+fDif(x.dif_recebe):'você recebe')+'</small></span>'
+                +'<span class="prm-num">'+mcCel(x.mc, o.mcHub)+'<small>M.C.</small></span>'
+                +'</div>';
+            }).join('')+'</div>':'')
           +'</div>';
-      }).join('')+'</div>';
+      }).join('')+'</div></div>';
   }
+
+  /* Ofertas que valem a pena (itens 4 e 9) */
   function pintarAtrativas(L){
     var cards=[];
     L.forEach(function(o){ o.atrativas.forEach(function(x){ cards.push([o,x]); }); });
-    if(!cards.length) return '<p class="prm-vazio">Nenhuma oferta atrativa agora. Quando aparecer uma, ela vem para cá e você recebe um aviso no celular.</p>';
-    return '<div class="prm-cards">'+cards.map(function(p){
-      var o=p[0], x=p[1];
-      return '<div class="prm-card" data-item="'+esc(o.item_id)+'" data-chave="'+esc(x.chave)+'">'
-        +'<div class="prm-card-top"><span class="prm-sku">'+esc(o.sku||o.item_id)+'</span>'+chipStatus(x)+'</div>'
-        +'<div class="prm-card-tit">'+esc(o.titulo)+'</div>'
-        +'<div class="prm-card-nome">'+esc(x.nome)+(validade(x)?' · '+validade(x):'')+'</div>'
-        +'<div class="prm-card-nums">'
-          +'<div><b>'+fR(x.preco)+'</b><span>preço'+(o.ativa?' (hoje '+fR(o.ativa.preco)+')':'')+'</span></div>'
-          +'<div><b style="color:var(--green-600)">'+fR(x.rebate_rs)+'</b><span>ML banca ('+fP(x.meli_pct)+')</span></div>'
-          +'<div><b style="color:var(--green-600)">'+fDif(x.dif_recebe)+'</b><span>você recebe por venda</span></div>'
-        +'</div>'
-        +'<div class="prm-motivo">'+esc(x.motivo||'')+'</div></div>';
-    }).join('')+'</div>';
+    if(!cards.length) return '<div class="prm-sec"><div class="sec-title">Ofertas que valem a pena</div><p class="prm-vazio">Nenhuma oferta atrativa agora. Quando aparecer uma, ela vem para cá e você recebe um aviso no celular.</p></div>';
+    cards.sort(function(a,b){ return (b[1].ganho||0)-(a[1].ganho||0); });
+    return '<div class="prm-sec"><div class="sec-title">Ofertas que valem a pena <span class="prm-sec-sub">em ordem de quanto valem no mês</span></div>'
+      +'<div class="prm-cards">'+cards.map(function(p){
+      var o=p[0], x=p[1], A=o.ativa;
+      var lin=function(rot,hoje,nova,cls){ return '<tr><th>'+rot+'</th><td>'+hoje+'</td><td class="'+(cls||'')+'">'+nova+'</td></tr>'; };
+      return '<div class="prm-card">'
+        +'<div class="prm-card-top"><div><span class="prm-sku">'+esc(o.sku||o.item_id)+'</span> '+chipStatus(x)+'<div class="prm-card-tit">'+esc(o.titulo)+'</div></div>'
+          +'<div class="prm-ganho"><b>'+(x.ganho>=0.5?'+'+fR0(x.ganho):fDif(x.dif_recebe))+'</b><span>'+(x.ganho>=0.5?'no mês':'por venda')+'</span></div></div>'
+        +'<div class="prm-card-nome">'+esc(x.nome)+(validade(x)?' · '+esc(validade(x)):'')+'</div>'
+        +'<table class="prm-ab"><thead><tr><th></th><th>Hoje</th><th>Com a oferta</th></tr></thead><tbody>'
+          +lin('Preço', A?fR(A.preco):fR(o.preco_cheio), fR(x.preco), x.dif_preco<-0.005?'prm-pos':'')
+          +lin('ML banca', A?fR(A.rebate_rs):'R$ 0,00', fR(x.rebate_rs)+' <small>'+fP(x.meli_pct)+'</small>', 'prm-pos')
+          +lin('Você recebe', fR(A?A.recebe:o.preco_cheio), fR(x.recebe)+' <small>'+fDif(x.dif_recebe)+'</small>', 'prm-pos')
+          +lin('M.C.', A?mcCel(o.mcPromo,o.mcHub):mcCel(null,o.mcHub), mcCel(x.mc,o.mcHub))
+        +'</tbody></table>'
+        +'<div class="prm-card-pe"><span>'+(o.vendaDia>0?fDif(x.dif_recebe)+' × '+o.vendaDia.toFixed(1).replace('.',',')+' vendas/dia × '+Math.round(x.diasGanho)+' dias':'sem venda nos últimos 30 dias')+'</span>'+btnLink(o.item_id)+'</div>'
+        +'</div>';
+    }).join('')+'</div></div>';
   }
-  function th(rot,campo,dica){
+
+  /* Rebate pago pelo ML (item 16) */
+  var MESES=['jan','fev','mar','abr','mai','jun','jul','ago','set','out','nov','dez'];
+  function rotMes(ym){ return MESES[+ym.slice(5,7)-1]+'/'+ym.slice(2,4); }
+  function rebateResumo(c){
+    if(c._reb) return c._reb;
+    var porMes={}, mesAtual=c.hoje.slice(0,7);
+    var dAnt=new Date(Date.UTC(+mesAtual.slice(0,4), +mesAtual.slice(5,7)-2, 1)).toISOString().slice(0,7);
+    var c30=new Date(Date.now()-30*DIA).toISOString().slice(0,10), d30=0;
+    c.rebate.forEach(function(r){ var m=String(r.data).slice(0,7); var o=porMes[m]=porMes[m]||{rebate:0,ped:0,pedidos:0}; o.rebate+=Number(r.rebate)||0; o.ped+=Number(r.ped_rebate)||0; o.pedidos+=Number(r.pedidos)||0; if(String(r.data)>=c30) d30+=Number(r.rebate)||0; });
+    return (c._reb={ porMes:porMes, d30:d30, mesAtual:(porMes[mesAtual]||{}).rebate||0, mesAnt:(porMes[dAnt]||{}).rebate||0, rotAnt:rotMes(dAnt), atual:mesAtual, ant:dAnt });
+  }
+  function pintarRebate(c){
+    var R=rebateResumo(c), meses=Object.keys(R.porMes).sort();
+    var cab='<button type="button" class="prm-sec-cab" onclick="prmRebate()"><span class="sec-title" style="margin:0">Rebate pago pelo ML</span><span class="prm-sec-sub">o que o ML de fato devolveu nas tarifas, venda a venda</span><span class="prm-seta">'+(_p.rebAberto?'▾':'▸')+'</span></button>';
+    if(!_p.rebAberto) return '<div class="prm-sec" id="prm-reb">'+cab+'</div>';
+    var max=Math.max.apply(null, meses.map(function(m){ return R.porMes[m].rebate; }).concat([1]));
+    var barras='<div class="prm-barras">'+meses.map(function(m){ var o=R.porMes[m], h=Math.max(2, 100*o.rebate/max);
+      return '<div class="prm-barra'+(m===R.atual?' atual':'')+'" title="'+rotMes(m)+': '+fR(o.rebate)+' em '+o.ped.toLocaleString('pt-BR')+' pedidos com rebate de '+o.pedidos.toLocaleString('pt-BR')+'"><b>'+fR0(o.rebate)+'</b><i style="height:'+h.toFixed(0)+'%"></i><span>'+rotMes(m)+(m===R.atual?'*':'')+'</span><small>'+(o.pedidos?Math.round(100*o.ped/o.pedidos)+'% dos pedidos':'')+'</small></div>'; }).join('')+'</div>';
+    // mês escolhido: o atual, ou o anterior se o atual ainda está no começo
+    var alvo = (R.porMes[R.atual] && R.porMes[R.atual].rebate>=0.2*R.mesAnt) ? R.atual : R.ant;
+    var porMarca={}, porItem={};
+    c.rebate.forEach(function(r){ if(String(r.data).slice(0,7)!==alvo) return; var v=Number(r.rebate)||0; if(!v) return;
+      var mk=marcaSku(r.sku, c.mapa)||'Sem marca'; porMarca[mk]=(porMarca[mk]||0)+v;
+      var k=r.sku||r.item_id; var o=porItem[k]=porItem[k]||{sku:r.sku||r.item_id, v:0, ped:0}; o.v+=v; o.ped+=Number(r.ped_rebate)||0; });
+    var tot=Object.keys(porMarca).reduce(function(s,k){ return s+porMarca[k]; },0)||1;
+    var marcas=Object.keys(porMarca).sort(function(a,b){ return porMarca[b]-porMarca[a]; });
+    var itens=Object.keys(porItem).map(function(k){ return porItem[k]; }).sort(function(a,b){ return b.v-a.v; }).slice(0,10);
+    return '<div class="prm-sec" id="prm-reb">'+cab
+      +'<div class="prm-reb">'+barras
+      +'<div class="prm-reb-col"><div class="prm-reb-t">Por marca · '+rotMes(alvo)+(alvo===R.atual?' até hoje':'')+'</div>'+marcas.map(function(m){ var p=100*porMarca[m]/tot;
+          return '<div class="prm-reb-l"><span>'+esc(m)+'</span><i><em style="width:'+p.toFixed(1)+'%"></em></i><b>'+fR0(porMarca[m])+'</b></div>'; }).join('')+'</div>'
+      +'<div class="prm-reb-col"><div class="prm-reb-t">Os 10 SKUs com mais rebate · '+rotMes(alvo)+'</div>'+itens.map(function(o){
+          return '<div class="prm-reb-l"><span class="prm-sku">'+esc(o.sku)+'</span><small>'+o.ped+' venda'+(o.ped>1?'s':'')+'</small><b>'+fR0(o.v)+'</b></div>'; }).join('')+'</div>'
+      +'</div><p class="prm-nota">* mês em andamento. Vem do ml_descontos_dia: o rebate que o ML descontou da tarifa em cada pedido, não a previsão da oferta.</p></div>';
+  }
+
+  /* Tabela por SKU (itens 6, 7, 20) */
+  function th(rot,campo,dica,cls){
     var at=_p.ordem===campo;
-    return '<th style="cursor:pointer;white-space:nowrap"'+(dica?' title="'+esc(dica)+'"':'')+' onclick="prmOrdenar(\''+campo+'\')">'+rot
-      +'<span style="color:'+(at?'var(--slate-900)':'var(--slate-200)')+'"> '+(at?(_p.desc?'▼':'▲'):'↕')+'</span></th>';
+    return '<th class="'+(cls||'')+'" style="cursor:pointer"'+(dica?' title="'+esc(dica)+'"':'')+' onclick="prmOrdenar(\''+campo+'\')">'+rot
+      +'<span class="prm-ord'+(at?' on':'')+'">'+(at?(_p.desc?' ▼':' ▲'):' ↕')+'</span></th>';
   }
-  function ordenar(L){
+  function ordenarG(G){
     var c=_p.ordem, d=_p.desc?-1:1;
-    var val=function(o){ return c==='padrao' ? (o.atrativas.length*1e6 + o.rebate) : c==='ofertas' ? o.ofertas.length : o[c]; };
-    return L.slice().sort(function(a,b){
+    var val=function(g){ return c==='padrao' ? (g.atrativas*1e9 + (g.vence?1e8:0) + g.ganhoMes*1e3 + g.rebate) : c==='venceEm' ? -g.venceEm : g[c]; };
+    return G.slice().sort(function(a,b){
       var va=val(a), vb=val(b);
       if(va===null||va===undefined) return 1; if(vb===null||vb===undefined) return -1;
+      if(typeof va==='string') return va.localeCompare(vb)*d;
       return (va-vb)*d || String(a.sku).localeCompare(String(b.sku));
     });
   }
-  function gaveta(o){
-    var linhas=o.todas.filter(function(x){ return x.status==='started' || x.meli_pct>0 || x.tipo==='PRICE_DISCOUNT'; })
-      .sort(function(x,y){ var r={started:0,programada:1,pending:2,candidate:3}; return (r[st(x)]-r[st(y)]) || ((x.preco||9e9)-(y.preco||9e9)); });
-    var semReb=o.todas.filter(function(x){ return x.status!=='started' && !(x.meli_pct>0); });
-    return '<div class="prm-gav">'
-      +'<table class="prm-gav-t"><thead><tr><th>Promoção</th><th>Situação</th><th>Preço</th><th>ML banca</th><th>Você banca</th><th>Você recebe</th><th>× ativa</th><th>Validade</th></tr></thead><tbody>'
-      +linhas.map(function(x){
-        var eA=o.ativa && x.chave===o.ativa.chave;
-        return '<tr class="'+(x.atrativa?'prm-atr':'')+(eA?' prm-eh-ativa':'')+'"><td><b>'+esc(x.nome)+'</b><div class="prm-tipo">'+esc(TIPO[x.tipo]||x.tipo)+(eA?' · a que o comprador vê':'')+(x.so_pix?' · só no Pix':'')+'</div>'
-          +(x.motivo?'<div class="prm-motivo">'+esc(x.motivo)+'</div>':'')+'</td>'
-          +'<td>'+chipStatus(x)+(x.atrativa?' <span class="prm-chip prm-chip-atr">atrativa</span>':'')+'</td>'
-          +'<td>'+(x.preco?fR(x.preco):(x.so_pix?'no Pix':'—'))+'</td>'
-          +'<td style="color:var(--green-600)">'+(x.meli_pct>0?fR(x.rebate_rs)+' <small>('+fP(x.meli_pct)+')</small>':'—')+'</td>'
-          +'<td>'+(x.seu_rs?fR(x.seu_rs)+(x.seller_pct!==null?' <small>('+fP(x.seller_pct)+')</small>':''):(x.so_pix&&!(x.seller_pct>0)?'nada':'—'))+'</td>'
-          +'<td>'+(x.recebe!==null?fR(x.recebe):'—')+'</td>'
-          +'<td>'+(x.dif_recebe!==null?fDif(x.dif_recebe):'')+'</td>'
-          +'<td>'+(validade(x)||'—')+'</td></tr>';
-      }).join('')+'</tbody></table>'
-      +(semReb.length?'<div class="prm-semreb">Sem rebate, também disponíveis: '+semReb.map(function(x){ return esc(x.nome)+(x.preco_sugerido?' (sugerido '+fR(x.preco_sugerido)+')':''); }).join(' · ')+'</div>':'')
-      +'</div>';
+  function selos(o){
+    var s=[];
+    if(o.atrativas.length) s.push('<span class="prm-chip prm-chip-atr">'+o.atrativas.length+' vale'+(o.atrativas.length>1?'m':'')+' a pena</span>');
+    if(o.vence) s.push('<span class="prm-chip '+(o.semFila?'prm-chip-alerta':'prm-chip-amb')+'">'+(o.venceEm<0?'venceu ':'vence ')+diaBR(o.ativa.fimEf)+(o.semFila?' · sem fila':'')+'</span>');
+    if(o.cheioComOferta) s.push('<span class="prm-chip prm-chip-amb">preço cheio · oferta esperando</span>');
+    if(o.semRebMelhor) s.push('<span class="prm-chip prm-chip-amb">sem rebate · há opção melhor</span>');
+    if(o.programadas.length) s.push('<span class="prm-chip prm-st-programada">⚡ '+esc(validade(o.programadas[0]))+'</span>');
+    if(o.pix) s.push('<span class="prm-chip prm-chip-pix">'+fP(o.pix.meli_pct,0)+' no Pix</span>');
+    return s.join('');
+  }
+  function celAtiva(o){
+    var A=o.ativa;
+    if(!A) return '<span class="prm-cinza">nenhuma · preço cheio</span>';
+    return esc(A.nome)+'<div class="prm-tipo">'+[TIPO[A.tipo]&&TIPO[A.tipo]!==A.nome?TIPO[A.tipo]:'', validade(A)].filter(Boolean).map(esc).join(' · ')+'</div>';
+  }
+  function linhaItem(o, sub){
+    var A=o.ativa, ab=!!_p.aberto[o.item_id];
+    return '<tr class="prm-linha'+(sub?' prm-sub-linha':'')+(o.atrativas.length?' prm-tem-atr':'')+(ab?' aberta':'')+'" data-item="'+esc(o.item_id)+'" onclick="prmAbrir(this.dataset.item)">'
+      +'<td class="prm-c-anu"><div class="prm-sku">'+(ab?'▾ ':'▸ ')+(sub?'<span class="prm-mlb">'+esc(o.item_id)+'</span>':esc(o.sku||o.item_id))+'</div>'
+        +(sub?'':'<div class="prm-sub">'+(o.marca!==SEM_MARCA?'<span class="prm-marca">'+esc(o.marca)+'</span> · ':'')+esc(o.titulo)+'</div>')
+        +'<div class="prm-selos">'+selos(o)+'</div></td>'
+      +'<td data-rot="Promoção ativa" class="prm-c-ativa">'+celAtiva(o)+'</td>'
+      +'<td data-rot="Preço" class="prm-r">'+(A?fR(A.preco)+'<small>'+fR(o.preco_cheio)+' · −'+fP(o.descPct,0)+'</small>':fR(o.preco_cheio)+'<small>preço cheio</small>')+'</td>'
+      +'<td data-rot="ML banca" class="prm-r">'+(o.rebate>0?'<b class="prm-pos">'+fR(o.rebate)+'</b><small>'+fP(o.rebatePct)+'</small>':'<span class="prm-cinza">—</span>')+'</td>'
+      +'<td data-rot="Você recebe" class="prm-r">'+(o.recebe!==null?fR(o.recebe):fR(o.preco_cheio))+'<small>por venda</small></td>'
+      +'<td data-rot="M.C." class="prm-r">'+mcCel(o.mcPromo,o.mcHub)+'</td>'
+      +'<td data-rot="Vendas/dia" class="prm-r">'+(o.vendaDia>0?o.vendaDia.toFixed(1).replace('.',','):'<span class="prm-cinza">0</span>')+'</td>'
+      +'<td data-rot="Ofertas" class="prm-r">'+(o.ofertas.length?o.ofertas.length:'—')+(o.ganhoMes>=0.5?'<small class="prm-pos">+'+fR0(o.ganhoMes)+'/mês</small>':'')+'</td>'
+      +'</tr>'
+      +(ab?'<tr class="prm-gav-linha"><td colspan="8">'+gaveta(o)+'</td></tr>':'');
   }
   function pintarTabela(c){
-    var L=ordenar(filtrar(c));
-    if(!L.length) return '<p class="fin-note">Nenhum anúncio nesse filtro.</p>';
-    var corpo=L.map(function(o){
-      var A=o.ativa, ab=!!_p.aberto[o.item_id];
-      var ofTxt = o.ofertas.length ? (o.ofertas.length+(o.atrativas.length?' · <b class="prm-atr-txt">'+o.atrativas.length+' atrativa'+(o.atrativas.length>1?'s':'')+'</b>':'')) : '—';
-      return '<tr class="prm-linha'+(o.atrativas.length?' prm-tem-atr':'')+'" data-item="'+esc(o.item_id)+'" onclick="prmAbrir(this.dataset.item)" style="cursor:pointer">'
-        +'<td style="max-width:260px"><div class="prm-sku">'+(ab?'▾ ':'▸ ')+esc(o.sku||o.item_id)+'</div>'
-          +'<div class="prm-sub">'+(o.marca!==SEM_MARCA?'<span class="prm-marca">'+esc(o.marca)+'</span> · ':'')+esc(o.titulo)+'</div></td>'
-        +'<td data-rot="Preço cheio">'+fR(o.preco_cheio)+'</td>'
-        +'<td data-rot="Promoção ativa">'+(o.programadas.length?'<div class="prm-prog-tag">⚡ '+esc(validade(o.programadas[0]))+' · '+fR(o.programadas[0].preco)+'</div>':'')+(A?esc(A.nome)+'<div class="prm-tipo">'+[TIPO[A.tipo]&&TIPO[A.tipo]!==A.nome?TIPO[A.tipo]:'', validade(A)].filter(Boolean).map(esc).join(' · ')+'</div>':'<span class="prm-cinza">nenhuma</span>')+'</td>'
-        +'<td data-rot="Preço na promoção">'+(A?fR(A.preco)+' <small>(−'+fP(o.descPct,0)+')</small>':'—')+'</td>'
-        +'<td data-rot="ML banca" style="color:var(--green-600);font-weight:600">'+(o.rebate>0?fR(o.rebate)+' <small>('+fP(o.rebatePct)+')</small>':'—')+'</td>'
-        +'<td data-rot="Você banca">'+(A?fR(A.seu_rs):'—')+'</td>'
-        +'<td data-rot="Você recebe">'+(o.recebe!==null?fR(o.recebe):'—')+'</td>'
-        +'<td data-rot="Pix 100% ML">'+(o.pix?'<span class="prm-chip prm-chip-pix">'+fP(o.pix.meli_pct,0)+' no Pix</span>':'—')+'</td>'
-        +'<td data-rot="Ofertas com rebate">'+ofTxt+'</td>'
-        +'<td data-rot="M.C. (Hub)">'+(o.mc!==null&&o.mc!==undefined?fP(o.mc):'—')+'</td>'
+    var G=ordenarG(porSku(filtrar(c)));
+    if(!G.length) return '<p class="prm-vazio">Nenhum anúncio nesse filtro.</p>';
+    var corpo=G.map(function(g){
+      if(g.itens.length===1) return linhaItem(g.itens[0], false);
+      var ab=!!_p.aberto['sku:'+g.chave];
+      return '<tr class="prm-linha prm-grupo'+(g.atrativas?' prm-tem-atr':'')+'" data-k="'+esc(g.chave)+'" onclick="prmAbrirSku(this.dataset.k)">'
+        +'<td class="prm-c-anu"><div class="prm-sku">'+(ab?'▾ ':'▸ ')+esc(g.sku||g.chave)+' <span class="prm-n-anu">'+g.itens.length+' anúncios</span></div>'
+          +'<div class="prm-sub">'+(g.marca!==SEM_MARCA?'<span class="prm-marca">'+esc(g.marca)+'</span> · ':'')+esc(g.titulo)+'</div>'
+          +'<div class="prm-selos">'+selos(g.principal)+'</div></td>'
+        +'<td data-rot="Promoção ativa" class="prm-c-ativa">'+celAtiva(g.principal)+(g.itens.some(function(o){ return !o.ativa; })?'<div class="prm-tipo">'+g.itens.filter(function(o){ return !o.ativa; }).length+' anúncio(s) no preço cheio</div>':'')+'</td>'
+        +'<td data-rot="Preço" class="prm-r">'+(g.principal.ativa?fR(g.principal.ativa.preco):fR(g.preco_cheio))+'<small>'+(g.principal.ativa?fR(g.preco_cheio)+' · −'+fP(g.descPct,0):'preço cheio')+'</small></td>'
+        +'<td data-rot="ML banca" class="prm-r">'+(g.rebate>0?'<b class="prm-pos">'+fR(g.rebate)+'</b><small>maior entre eles</small>':'<span class="prm-cinza">—</span>')+'</td>'
+        +'<td data-rot="Você recebe" class="prm-r">'+fR(g.recebe!==null?g.recebe:g.preco_cheio)+'<small>por venda</small></td>'
+        +'<td data-rot="M.C." class="prm-r">'+mcCel(g.mcPromo,g.mcHub)+'</td>'
+        +'<td data-rot="Vendas/dia" class="prm-r">'+(g.vendaDia>0?g.vendaDia.toFixed(1).replace('.',','):'<span class="prm-cinza">0</span>')+'</td>'
+        +'<td data-rot="Ofertas" class="prm-r">'+(g.ofertas||'—')+(g.ganhoMes>=0.5?'<small class="prm-pos">+'+fR0(g.ganhoMes)+'/mês</small>':'')+'</td>'
         +'</tr>'
-        +(ab?'<tr class="prm-gav-linha"><td colspan="10" data-rot="">'+gaveta(o)+'</td></tr>':'');
+        +(ab?g.itens.map(function(o){ return linhaItem(o, true); }).join(''):'');
     }).join('');
-    return '<div class="table-wrap"><table><thead class="hub-thead"><tr>'
-      +th('Anúncio','sku')+th('Preço cheio','preco_cheio')+'<th>Promoção ativa</th>'+th('Preço na promoção','descPct','Preço que o comprador vê e o desconto sobre o cheio')
-      +th('ML banca','rebate','Rebate por venda: parte do desconto que o ML paga, volta como tarifa menor')+'<th>Você banca</th>'
-      +th('Você recebe','recebe','Preço da promoção + rebate do ML, por venda')+'<th>Pix 100% ML</th>'+th('Ofertas com rebate','ofertas')+th('M.C. (Hub)','mc','M.C. do Hub de Precificação, no preço de lá')
+    return '<div class="table-wrap prm-tab"><table><thead class="hub-thead"><tr>'
+      +th('Anúncio','sku')+'<th>Promoção ativa</th>'+th('Preço','preco_cheio','Preço que o comprador vê; embaixo, o preço cheio e o desconto','prm-r')
+      +th('ML banca','rebate','Rebate por venda: parte do desconto que o ML paga, volta como tarifa menor','prm-r')
+      +th('Você recebe','recebe','Preço da promoção + rebate do ML, por venda','prm-r')
+      +th('M.C.','mcPromo','M.C. no preço da promoção, com a conta do Hub de Precificação','prm-r')
+      +th('Vendas/dia','vendaDia','Média dos últimos 30 dias','prm-r')+th('Ofertas','ganhoMes','Ofertas com rebate disponíveis; embaixo, quanto a melhor delas vale no mês','prm-r')
       +'</tr></thead><tbody class="hub-tbody">'+corpo+'</tbody></table></div>';
   }
+
+  /* Gaveta do anúncio (itens 2, 11, 21, 27, 31) */
+  function linhaTempo(o){
+    var ini=Date.now(), fim=ini+45*DIA, larg=function(t){ return Math.max(0,Math.min(100,100*(t-ini)/(fim-ini))); };
+    var faixas=[];
+    if(o.ativa) faixas.push({rot:o.ativa.nome, de:ini, ate:o.ativa.fimEf?new Date(o.ativa.fimEf).getTime():fim, cls:'ativa', reb:o.ativa.rebate_rs, preco:o.ativa.preco});
+    o.outrasAtivas.forEach(function(x){ faixas.push({rot:x.nome, de:ini, ate:x.fimEf?new Date(x.fimEf).getTime():fim, cls:'outra', reb:x.rebate_rs, preco:x.preco}); });
+    o.programadas.forEach(function(x){ faixas.push({rot:x.nome, de:x.inicio?new Date(x.inicio).getTime():ini, ate:x.fim?new Date(x.fim).getTime():fim, cls:'prog', reb:x.rebate_rs, preco:x.preco}); });
+    if(!faixas.length) return '<p class="prm-nota">Sem promoção ativa nem programada: o anúncio está no preço cheio.</p>';
+    var cob=faixas.reduce(function(m,f){ return Math.max(m,f.ate); },ini);
+    var buraco = cob<fim ? '<div class="prm-lt-buraco" style="left:'+larg(cob).toFixed(1)+'%">preço cheio a partir de '+diaBR(new Date(cob).toISOString())+'</div>' : '';
+    var marcas=[0,7,14,21,28,35,42].map(function(d){ var t=ini+d*DIA; return '<span style="left:'+larg(t).toFixed(1)+'%">'+diaBR(new Date(t).toISOString())+'</span>'; }).join('');
+    return '<div class="prm-lt"><div class="prm-lt-eixo">'+marcas+'</div>'+faixas.map(function(f){
+      var l=larg(f.de), w=Math.max(1.5, larg(f.ate)-l);
+      return '<div class="prm-lt-l"><i class="prm-lt-'+f.cls+'" style="left:'+l.toFixed(1)+'%;width:'+w.toFixed(1)+'%" title="'+esc(f.rot)+' · '+fR(f.preco)+' · ML banca '+fR(f.reb)+'"><span>'+esc(f.rot)+' · '+fR(f.preco)+'</span></i></div>';
+    }).join('')+buraco+'</div>';
+  }
+  function gaveta(o){
+    var linhas=o.todas.filter(function(x){ return x.status==='started' || x.meli_pct>0; })
+      .sort(function(x,y){ var r={started:0,programada:1,pending:2,candidate:3}; return (r[st(x)]-r[st(y)]) || ((x.preco||9e9)-(y.preco||9e9)); });
+    var semReb=o.todas.filter(function(x){ return x.status!=='started' && !(x.meli_pct>0); });
+    var g=_p.gav[o.item_id]||{};
+    return '<div class="prm-gav">'
+      +'<div class="prm-gav-top"><div><span class="prm-mlb">'+esc(o.item_id)+'</span> · '+esc(o.titulo)+'</div>'+btnLink(o.item_id,'⧉ Copiar link da página de promoções')+'</div>'
+      +'<div class="prm-gav-sec">Linha do tempo · próximos 45 dias</div>'+linhaTempo(o)
+      +'<div class="prm-gav-sec">Promoções deste anúncio</div>'
+      +'<div class="prm-ofs">'+linhas.map(function(x){
+        var eA=o.ativa && x.chave===o.ativa.chave;
+        return '<div class="prm-of'+(x.atrativa?' atr':'')+(eA?' ativa':'')+'">'
+          +'<div class="prm-of-nome"><b>'+esc(x.nome)+'</b> '+chipStatus(x)+(x.atrativa?' <span class="prm-chip prm-chip-atr">vale a pena</span>':'')
+            +'<div class="prm-tipo">'+esc(TIPO[x.tipo]||x.tipo)+(eA?' · a que o comprador vê':'')+(x.so_pix?' · só no Pix':'')+(validade(x)?' · '+esc(validade(x)):'')+'</div>'
+            +(x.motivo?'<div class="prm-motivo">'+esc(x.motivo)+'</div>':'')+'</div>'
+          +'<div class="prm-of-n"><span><small>Preço</small>'+(x.preco?fR(x.preco):(x.so_pix?'no Pix':'—'))+'</span>'
+          +'<span><small>ML banca</small><b class="prm-pos">'+(x.meli_pct>0?fR(x.rebate_rs):'—')+'</b></span>'
+          +'<span><small>Você banca</small>'+(x.seu_rs?fR(x.seu_rs):(x.so_pix&&!(x.seller_pct>0)?'nada':'—'))+'</span>'
+          +'<span><small>Você recebe</small>'+(x.recebe!==null?fR(x.recebe):'—')+(x.dif_recebe!==null&&!eA?'<em class="'+(x.dif_recebe>=0?'prm-pos':'prm-neg')+'">'+fDif(x.dif_recebe)+'</em>':'')+'</span>'
+          +'<span><small>M.C.</small>'+mcCel(x.mc,o.mcHub)+'</span>'
+          +(x.preco?'<button type="button" class="prm-sim-b" data-item="'+esc(o.item_id)+'" data-p="'+x.preco+'" data-r="'+(x.rebate_rs||0)+'" onclick="prmSimPre(this)">Simular</button>':'')
+          +'</div></div>';
+      }).join('')+'</div>'
+      +(semReb.length?'<div class="prm-semreb">Sem rebate, também disponíveis: '+semReb.map(function(x){ return esc(x.nome)+(x.preco_sugerido?' (sugerido '+fR(x.preco_sugerido)+')':''); }).join(' · ')+'</div>':'')
+      +'<div class="prm-gav-duo">'
+        +'<div><div class="prm-gav-sec">Simular um preço <span class="prm-sec-sub">conta do Hub</span></div>'+simulador(o)+'</div>'
+        +'<div><div class="prm-gav-sec">Últimos 60 dias <span class="prm-sec-sub">preço que o comprador viu e vendas</span></div><div class="prm-hist" id="prm-hist-'+esc(o.item_id)+'">'+(g.hist?historico(g.hist):'<div class="fin-loading"><div class="fin-spinner"></div> Lendo o histórico…</div>')+'</div></div>'
+      +'</div>'
+      +'</div>';
+  }
+
+  /* Simulador (item 31) */
+  function simulador(o){
+    var s=(_p.gav[o.item_id]||{}).sim||{ preco: o.ativa?o.ativa.preco:o.preco_cheio, reb: o.ativa?o.ativa.rebate_rs:0 };
+    var preco=n(s.preco)||0, reb=n(s.reb)||0, recebe=preco+reb;
+    var hojeRec = o.recebe!==null ? o.recebe : o.preco_cheio;
+    var mcS = calcMcSim(o, preco, reb);
+    var disc = o.preco_cheio ? 100*(o.preco_cheio-preco)/o.preco_cheio : null;
+    return '<div class="prm-sim" data-item="'+esc(o.item_id)+'">'
+      +'<label>Preço para o comprador<input type="number" step="0.01" min="0" value="'+preco.toFixed(2)+'" oninput="prmSim(this,\'preco\')"></label>'
+      +'<label>ML banca por venda<input type="number" step="0.01" min="0" value="'+reb.toFixed(2)+'" oninput="prmSim(this,\'reb\')"></label>'
+      +'<div class="prm-sim-r">'
+        +'<span><small>Desconto sobre o cheio</small><b>'+(disc!==null?fP(disc,1):'—')+'</b></span>'
+        +'<span><small>Você recebe</small><b>'+fR(recebe)+'</b><em class="'+(recebe-hojeRec>=0?'prm-pos':'prm-neg')+'">'+fDif(recebe-hojeRec)+' vs hoje</em></span>'
+        +'<span><small>M.C. nesse preço</small><b>'+(mcS!==null?mcCel(mcS,o.mcHub):'—')+'</b>'+(mcS!==null&&o.mcPromo!==null?'<em>'+fPP(mcS-o.mcPromo)+' vs hoje</em>':'')+'</span>'
+      +'</div>'
+      +(_p.dados && !_p.dados.mcOk ? '<p class="prm-nota prm-neg">A conta do Hub não bateu com a M.C. gravada nele, então a M.C. simulada fica escondida.</p>' : (mcS===null&&o.mcHub===null?'<p class="prm-nota">SKU sem plano no Hub: dá para simular o que você recebe, mas não a M.C.</p>':''))
+      +'</div>';
+  }
+  function calcMcSim(o, preco, reb){ return (o._noPreco && preco>0) ? o._noPreco(preco, reb) : null; }
+
+  /* Histórico (item 21): preço visto por dia, preço cheio e vendas por dia */
+  async function lerHistorico(item){
+    var d60=new Date(Date.now()-60*DIA).toISOString().slice(0,10);
+    var r=await Promise.all([
+      sbTodas(function(a,b){ return sbP('ml_anuncios','data,preco,preco_promocional').eq('conta',CONTA).eq('item_id',item).gte('data',d60).order('data',{ascending:true}).range(a,b); }, 'promo/hist'),
+      sbTodas(function(a,b){ return sbP('ml_vendas','data,unidades').eq('conta',CONTA).eq('item_id',item).gte('data',d60).order('data',{ascending:true}).range(a,b); }, 'promo/histVendas'),
+      sbTodas(function(a,b){ return sbP('ml_descontos_dia','data,rebate,ped_rebate').eq('conta',CONTA).eq('item_id',item).gte('data',d60).order('data',{ascending:true}).range(a,b); }, 'promo/histReb')
+    ]);
+    var e=r.find(function(x){ return x && x.error; }); if(e) throw e.error;
+    return { anuncios:r[0].data||[], vendas:r[1].data||[], reb:r[2].data||[] };
+  }
+  function historico(h){
+    if(h.erro) return '<p class="prm-nota">Não consegui ler o histórico: '+esc(h.erro)+'</p>';
+    var dias=[], t0=Date.now()-59*DIA;
+    for(var i=0;i<60;i++) dias.push(new Date(t0+i*DIA).toISOString().slice(0,10));
+    var an={}, un={}, rb={};
+    h.anuncios.forEach(function(a){ an[a.data]=a; });
+    h.vendas.forEach(function(v){ un[v.data]=(un[v.data]||0)+(Number(v.unidades)||0); });
+    h.reb.forEach(function(v){ var p=Number(v.ped_rebate)||0; if(p>0) rb[v.data]=(Number(v.rebate)||0)/p; });
+    var pts=dias.map(function(d){ var a=an[d]; return { d:d, cheio:a?n(a.preco):null, visto:a?(n(a.preco_promocional)||n(a.preco)):null, un:un[d]||0, rb:rb[d]||null }; });
+    var precos=pts.filter(function(p){ return p.cheio!==null; });
+    if(!precos.length) return '<p class="prm-nota">Sem retrato diário deste anúncio nos últimos 60 dias.</p>';
+    var W=560,H=170,PL=46,PR=34,PT=10,PB=22;
+    var pMax=Math.max.apply(null,precos.map(function(p){ return Math.max(p.cheio,p.visto); })), pMin=Math.min.apply(null,precos.map(function(p){ return p.visto; }));
+    pMin=Math.max(0,pMin-(pMax-pMin)*0.15); if(pMax-pMin<1) pMax=pMin+1;
+    var uMax=Math.max(1,Math.max.apply(null,pts.map(function(p){ return p.un; })));
+    var x=function(i){ return PL+(W-PL-PR)*i/(dias.length-1); }, y=function(v){ return PT+(H-PT-PB)*(1-(v-pMin)/(pMax-pMin)); }, yu=function(v){ return (H-PB)-(H-PT-PB)*0.55*v/uMax; };
+    var linha=function(campo){ var s='', ab=false; pts.forEach(function(p,i){ if(p[campo]===null){ ab=false; return; } s+=(ab?'L':'M')+x(i).toFixed(1)+','+y(p[campo]).toFixed(1); ab=true; }); return s; };
+    var barras=pts.map(function(p,i){ if(!p.un) return ''; var bw=(W-PL-PR)/dias.length*0.7; return '<rect x="'+(x(i)-bw/2).toFixed(1)+'" y="'+yu(p.un).toFixed(1)+'" width="'+bw.toFixed(1)+'" height="'+((H-PB)-yu(p.un)).toFixed(1)+'" rx="1" class="prm-h-un"><title>'+p.d.slice(8,10)+'/'+p.d.slice(5,7)+': '+p.un+' un'+(p.rb?' · rebate '+fR(p.rb)+'/venda':'')+'</title></rect>'; }).join('');
+    var ult=precos[precos.length-1];
+    var eixo=[0,20,40,59].map(function(i){ return '<text x="'+x(i).toFixed(1)+'" y="'+(H-6)+'" text-anchor="'+(i===0?'start':i===59?'end':'middle')+'">'+dias[i].slice(8,10)+'/'+dias[i].slice(5,7)+'</text>'; }).join('');
+    var ticks=[pMin,(pMin+pMax)/2,pMax].map(function(v){ return '<text x="'+(PL-6)+'" y="'+(y(v)+3).toFixed(1)+'" text-anchor="end">'+Math.round(v).toLocaleString('pt-BR')+'</text><line x1="'+PL+'" x2="'+(W-PR)+'" y1="'+y(v).toFixed(1)+'" y2="'+y(v).toFixed(1)+'" class="prm-h-grade"/>'; }).join('');
+    var unTot=pts.reduce(function(s,p){ return s+p.un; },0);
+    return '<svg viewBox="0 0 '+W+' '+H+'" class="prm-h-svg" preserveAspectRatio="none">'+ticks+barras
+      +'<path d="'+linha('cheio')+'" class="prm-h-cheio"/><path d="'+linha('visto')+'" class="prm-h-visto"/>'+eixo
+      +'<text x="'+(W-PR+4)+'" y="'+(yu(uMax)+3).toFixed(1)+'" class="prm-h-u">'+uMax+' un</text></svg>'
+      +'<div class="prm-h-leg"><span><i class="visto"></i>preço que o comprador viu</span><span><i class="cheio"></i>preço cheio</span><span><i class="un"></i>unidades por dia ('+unTot+' no período)</span>'
+      +'<span>hoje: '+fR(ult.visto)+(ult.cheio&&ult.visto<ult.cheio?' (−'+fP(100*(ult.cheio-ult.visto)/ult.cheio,0)+')':'')+'</span></div>';
+  }
+
+  /* Anúncios sem resposta do ML (item 8) */
+  function pintarSelo(c){
+    var s=c.sync;
+    if(!s) return '<span class="cup-selo cup-selo-erro">ainda não sincronizado</span>';
+    var quando=new Date(s.lido_em).toLocaleString('pt-BR',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'});
+    if(s.ok!==false) return '<span class="cup-selo">lido do ML '+quando+'</span>';
+    var lista=(s.resumo&&s.resumo.falhas_itens)||null;
+    var mapa={}; c.linhas.forEach(function(o){ mapa[o.item_id]=o; });
+    return '<span class="prm-falha"><button type="button" class="cup-selo cup-selo-erro" onclick="prmFalhas()">⚠ lido do ML '+quando+' · '+esc(s.erro||'falhou')+' ▾</button>'
+      +(_p.falhasAberto?'<span class="prm-falha-pop">'+(lista&&lista.length
+        ? '<b>Sem resposta do ML na última leitura</b>'+lista.map(function(x){ var o=mapa[x.item_id]; return '<span><span class="prm-sku">'+esc(x.sku||(o&&o.sku)||'')+'</span> '+esc(x.item_id)+' <small>erro '+esc(x.status)+'</small>'+btnLink(x.item_id,'⧉')+'</span>'; }).join('')
+          +'<small>As promoções deles ficam como estavam na leitura anterior. A leitura roda de hora em hora.</small>'
+        : '<b>Quais anúncios?</b><small>A lista passa a vir na próxima leitura (de hora em hora). Até lá, só sei a quantidade.</small>')+'</span>':'')
+      +'</span>';
+  }
+
   function faixa(c){
     var ops=['todas'].concat(c.marcas); if(c.linhas.some(function(o){ return o.marca===SEM_MARCA; })) ops.push(SEM_MARCA);
     return '<div class="cup-marcas-faixa" id="prm-faixa">'+ops.map(function(m){
       return '<button type="button" data-marca="'+esc(m)+'" class="'+(_p.marca===m?'ativo':'')+'" onclick="prmMarca(this.dataset.marca)">'+esc(m==='todas'?'Todas as marcas':m===SEM_MARCA?'Sem marca':m)+'</button>';
     }).join('')+'</div>';
   }
-  function pintar(){
-    var el=document.getElementById('prm-corpo'); if(!el||!_p.dados) return;
-    var c=_p.dados, s=c.sync, L=filtrar(Object.assign({}, c, {}));
-    var Lm=c.linhas.filter(function(o){ return _p.marca==='todas' || o.marca===_p.marca; });
-    var selo = s ? '<span class="cup-selo'+(s.ok===false?' cup-selo-erro':'')+'">'+(s.ok===false?'⚠ ':'')+'lido do ML '
-      +new Date(s.lido_em).toLocaleString('pt-BR',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'})+(s.ok===false&&s.erro?' · '+esc(s.erro):'')+'</span>'
-      : '<span class="cup-selo cup-selo-erro">ainda não sincronizado</span>';
-    el.innerHTML='<div class="perf-vg-controls" style="justify-content:space-between;flex-wrap:wrap;gap:10px">'+faixa(c)
-        +'<div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap">'+selo+'<button class="perf-select" id="prm-btn" style="cursor:pointer" onclick="prmAtualizar()">↻ Ler do ML</button></div></div>'
-      +'<div style="margin-top:12px">'+pintarKpis(Lm)+'</div>'
-      +pintarProgramadas(Lm)
-      +'<div class="sec-title">Ofertas atrativas</div>'+pintarAtrativas(Lm)
-      +'<div class="cup-periodo"><div class="sec-title" style="margin:0">Promoções por anúncio</div><div style="display:flex;gap:8px;flex-wrap:wrap">'
-        +'<select class="perf-select" id="prm-filtro" onchange="prmFiltro(this.value)">'
-        +[['todos','Todos os anúncios'],['atrativa','Com oferta atrativa'],['programada','Com oferta programada'],['rebate','Com rebate ativo'],['semRebate','Promoção sem rebate'],['semPromo','Sem promoção ativa']]
-          .map(function(x){ return '<option value="'+x[0]+'"'+(_p.filtro===x[0]?' selected':'')+'>'+x[1]+'</option>'; }).join('')+'</select>'
-        +'<input class="notes-search" id="prm-busca" placeholder="SKU, título ou MLB" value="'+esc(_p.busca)+'" style="width:200px;padding:6px 10px;font-size:12px" oninput="prmBuscar(this.value)"></div></div>';
-    document.getElementById('prm-tabela').innerHTML=pintarTabela(c);
-    document.getElementById('prm-rodape').innerHTML='<p class="fin-note" style="margin-top:8px"><strong>Rebate</strong> é a parte do desconto que o Mercado Livre banca: volta como tarifa menor ("Reduzimos R$ x das suas tarifas por venda"). '
-      +'<strong>Você recebe</strong> = preço da promoção + rebate, por venda. A <strong>promoção ativa</strong> é a de menor preço entre as ativas (é a que o comprador vê). '
-      +'Uma oferta é <strong>atrativa</strong> quando tem rebate, ainda não está ativa e, comparada com a ativa, deixa você receber o mesmo ou mais por venda sem subir o preço, melhorando o preço para o comprador ou o rebate. '
-      +'Sem promoção ativa não há com o que comparar. <strong>Programada</strong> é a oferta que você já aceitou e ainda não começou (como a oferta relâmpago agendada): não é avaliada nem gera aviso. <strong>Pix 100% ML</strong> é desconto só no Pix pago todo pelo ML. '
-      +'A <strong>M.C.</strong> é a do Hub, no preço de lá: não é recalculada no preço da promoção. Lido do ML de hora em hora; clique num anúncio para ver todas as promoções dele. '
-      +'Você recebe aviso no celular quando aparece oferta atrativa e quando uma promoção com rebate termina sem outra na fila.</p>';
+  function avisoMc(c){
+    if(!c.mc) return '<p class="prm-nota prm-amb">Não consegui ler o Hub de Precificação agora: a M.C. aparece só como a do Hub, no preço de lá.</p>';
+    if(!c.mcOk) return '<p class="prm-nota prm-neg">⚠ A conta do Hub mudou: no preço do Hub, a M.C. calculada aqui não bate com a gravada em '+(c.mc.total-c.mc.iguais)+' de '+c.mc.total+' SKUs. A M.C. no preço da promoção ficou escondida até a conta daqui ser atualizada.</p>';
+    if(c.mc.divergentes.length) return '<p class="prm-nota">M.C. no preço da promoção pela conta do Hub (conferida em '+c.mc.iguais+' de '+c.mc.total+' SKUs). '
+      +'Fora: '+c.mc.divergentes.map(function(d){ return esc(d.sku); }).join(', ')+', com M.C. desatualizada no Hub (o produto mudou depois do último cálculo). Nesses, aparece a do Hub.</p>';
+    return '';
   }
-  window.prmAbrir=function(id){ _p.aberto[id]=!_p.aberto[id]; var el=document.getElementById('prm-tabela'); if(el&&_p.dados) el.innerHTML=pintarTabela(_p.dados); };
-  window.prmOrdenar=function(c){ if(_p.ordem===c) _p.desc=!_p.desc; else { _p.ordem=c; _p.desc=true; } var el=document.getElementById('prm-tabela'); if(el&&_p.dados) el.innerHTML=pintarTabela(_p.dados); };
-  window.prmBuscar=function(v){ _p.busca=String(v||''); var el=document.getElementById('prm-tabela'); if(el&&_p.dados) el.innerHTML=pintarTabela(_p.dados); };
-  window.prmFiltro=function(v){ _p.filtro=v||'todos'; var el=document.getElementById('prm-tabela'); if(el&&_p.dados) el.innerHTML=pintarTabela(_p.dados); };
+
+  function pintarTopo(){
+    var el=document.getElementById('prm-corpo'); if(!el||!_p.dados) return;
+    var c=_p.dados, Lm=daMarca(c);
+    el.innerHTML='<div class="prm-barra-topo">'+faixa(c)
+        +'<div class="prm-acoes">'+pintarSelo(c)+'<button class="perf-select" id="prm-btn" style="cursor:pointer" onclick="prmAtualizar()">↻ Ler do ML</button></div></div>'
+      +pintarKpis(Lm, c)
+      +pintarAtrativas(Lm)
+      +pintarProgramadas(Lm)
+      +'<div class="prm-sec" id="prm-tab-topo"><div class="prm-tab-cab"><div class="sec-title" style="margin:0">Promoções por anúncio</div>'
+        +'<div class="prm-filtros"><select class="perf-select" id="prm-filtro" onchange="prmFiltro(this.value)">'
+        +FILTROS.map(function(x){ return '<option value="'+x[0]+'"'+(_p.filtro===x[0]?' selected':'')+'>'+x[1]+'</option>'; }).join('')+'</select>'
+        +'<input class="notes-search" id="prm-busca" placeholder="SKU, título, MLB ou campanha" value="'+esc(_p.busca)+'" oninput="prmBuscar(this.value)"></div></div>'
+        +avisoMc(c)+'</div>';
+  }
+  function pintar(){
+    pintarTopo();
+    var c=_p.dados; if(!c) return;
+    var t=document.getElementById('prm-tabela'); if(t) t.innerHTML=pintarTabela(c);
+    var r=document.getElementById('prm-rodape'); if(r) r.innerHTML=pintarRebate(c)+rodape();
+    carregarHistAbertos();
+  }
+  function rodape(){
+    return '<p class="fin-note prm-rodape-txt"><strong>Rebate</strong> é a parte do desconto que o Mercado Livre banca: volta como tarifa menor. '
+      +'<strong>Você recebe</strong> = preço da promoção + rebate, por venda. A <strong>promoção ativa</strong> é a de menor preço entre as ativas (é a que o comprador vê). '
+      +'Uma oferta <strong>vale a pena</strong> quando tem rebate, ainda não está ativa e, comparada com a ativa, deixa você receber o mesmo ou mais sem subir o preço. '
+      +'<strong>Vale no mês</strong> = diferença por venda × vendas por dia (média de 30 dias) × dias que a oferta ainda dura. '
+      +'A <strong>M.C.</strong> no preço da promoção usa a mesma conta do Hub de Precificação e só aparece depois de conferida contra a M.C. que o Hub gravou. '
+      +'O <strong>Copiar link</strong> leva à página de promoções do anúncio no Mercado Livre. Lido do ML de hora em hora.</p>';
+  }
+  function repintarTabela(){ var el=document.getElementById('prm-tabela'); if(el&&_p.dados){ el.innerHTML=pintarTabela(_p.dados); carregarHistAbertos(); } }
+  function carregarHistAbertos(){
+    Object.keys(_p.aberto).forEach(function(id){
+      if(!_p.aberto[id] || id.indexOf('sku:')===0) return;
+      var g=_p.gav[id]=_p.gav[id]||{};
+      if(g.hist || g.lendo) return;
+      g.lendo=true;
+      lerHistorico(id).then(function(h){ g.hist=h; }, function(e){ g.hist={erro:e&&e.message||String(e)}; }).then(function(){
+        g.lendo=false; var el=document.getElementById('prm-hist-'+id); if(el) el.innerHTML=historico(g.hist);
+      });
+    });
+  }
+
+  window.prmAbrir=function(id){ _p.aberto[id]=!_p.aberto[id]; repintarTabela(); };
+  window.prmAbrirSku=function(k){ _p.aberto['sku:'+k]=!_p.aberto['sku:'+k]; repintarTabela(); };
+  window.prmOrdenar=function(c){ if(_p.ordem===c) _p.desc=!_p.desc; else { _p.ordem=c; _p.desc=true; } repintarTabela(); };
+  window.prmBuscar=function(v){ _p.busca=String(v||''); repintarTabela(); };
+  window.prmFiltro=function(v){ _p.filtro=v||'todos'; pintarTopo(); repintarTabela(); };
+  window.prmKpi=function(f){
+    _p.filtro = _p.filtro===f ? 'todos' : f; pintarTopo(); repintarTabela();
+    var el=document.getElementById('prm-tab-topo'); if(el && _p.filtro!=='todos') el.scrollIntoView({behavior:'smooth', block:'start'});
+  };
   window.prmMarca=function(m){ _p.marca=m||'todas'; pintar(); };
+  window.prmProg=function(k){ _p.progAberto[k]=!_p.progAberto[k]; pintarTopo(); };
+  window.prmFalhas=function(){ _p.falhasAberto=!_p.falhasAberto; pintarTopo(); };
+  window.prmRebate=function(abrir){
+    _p.rebAberto = abrir===true ? true : !_p.rebAberto;
+    var r=document.getElementById('prm-rodape'); if(r&&_p.dados) r.innerHTML=pintarRebate(_p.dados)+rodape();
+    if(abrir===true){ var el=document.getElementById('prm-reb'); if(el) el.scrollIntoView({behavior:'smooth', block:'start'}); }
+  };
+  window.prmSim=function(inp, campo){
+    var box=inp.closest('.prm-sim'); var id=box.dataset.item; var o=_p.dados.linhas.find(function(x){ return x.item_id===id; }); if(!o) return;
+    var g=_p.gav[id]=_p.gav[id]||{}; g.sim=g.sim||{ preco:o.ativa?o.ativa.preco:o.preco_cheio, reb:o.ativa?o.ativa.rebate_rs:0 };
+    g.sim[campo]=parseFloat(String(inp.value).replace(',','.'))||0;
+    var tmp=document.createElement('div'); tmp.innerHTML=simulador(o);
+    box.querySelector('.prm-sim-r').innerHTML=tmp.querySelector('.prm-sim-r').innerHTML;
+  };
+  window.prmSimPre=function(b){
+    var id=b.dataset.item, g=_p.gav[id]=_p.gav[id]||{}; g.sim={ preco:+b.dataset.p, reb:+b.dataset.r };
+    var o=_p.dados.linhas.find(function(x){ return x.item_id===id; }); var box=document.querySelector('.prm-sim[data-item="'+id+'"]');
+    if(o&&box){ var tmp=document.createElement('div'); tmp.innerHTML=simulador(o); box.outerHTML=tmp.innerHTML; var nb=document.querySelector('.prm-sim[data-item="'+id+'"]'); if(nb) nb.scrollIntoView({behavior:'smooth', block:'center'}); }
+  };
+  window.prmCopiarLink=function(item, btn){
+    var url=linkPromo(item);
+    var ok=function(){ if(btn){ var t=btn.textContent; btn.textContent='✓ Link copiado'; btn.classList.add('ok'); setTimeout(function(){ btn.textContent=t; btn.classList.remove('ok'); },1600); } };
+    var reserva=function(){ var ta=document.createElement('textarea'); ta.value=url; ta.style.position='fixed'; ta.style.opacity='0'; document.body.appendChild(ta); ta.select(); try{ document.execCommand('copy'); ok(); }catch(e){ prompt('Copie o link:', url); } ta.remove(); };
+    if(navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(url).then(ok, reserva); else reserva();
+  };
   window.prmCarregar=async function(){
     var el=document.getElementById('prm-corpo'); if(!el||_p.carregando) return;
     _p.carregando=true;
     if(!_p.dados){ el.innerHTML='<div class="fin-loading"><div class="fin-spinner"></div> Lendo as promoções…</div>'; ['prm-tabela','prm-rodape'].forEach(function(id){ var x=document.getElementById(id); if(x) x.innerHTML=''; }); }
-    try{ _p.dados=await prmLer(); pintar(); }
+    try{
+      _p.dados=await prmLer();
+      pintar();
+    }
     catch(e){ console.error('[Promoções]', e); el.innerHTML='<p class="fin-note">Não consegui ler as promoções: '+esc(e&&e.message||e)+'</p>'; }
     _p.carregando=false;
   };
@@ -14759,67 +15241,243 @@ window.finAbrirSku=function(chave){
     var b=document.getElementById('prm-btn'); if(b){ b.disabled=true; b.textContent='lendo o ML…'; }
     try{ await fetch(SUPA_URL+'/functions/v1/ml-promo-itens',{method:'POST',headers:{'Content-Type':'application/json','apikey':SUPA_KEY,'Authorization':'Bearer '+SUPA_KEY},body:'{}'}); }
     catch(e){ console.warn('[Promoções] ml-promo-itens', e); }
-    _p.dados=null; await window.prmCarregar();
+    _p.dados=null; _p.gav={}; await window.prmCarregar();
   };
-  window._prm={ montar:prmMontar, estado:_p };
+  window._prm={ montar:prmMontar, porSku:porSku, estado:_p, link:linkPromo };
 })();
 </script>
 <style id="prm-css">
-#prm-kpis{ grid-template-columns:repeat(auto-fit,minmax(170px,1fr)); }
+/* ═══ Promoções v2 (01/12/2026) ═══ */
+#op-section-promocoes{ max-width:100%; overflow-x:clip; }
+#op-section-promocoes, #op-section-promocoes *{ min-width:0; }
+.prm-barra-topo{ display:flex; justify-content:space-between; align-items:center; gap:10px; flex-wrap:wrap; }
+.prm-acoes{ display:flex; gap:8px; align-items:center; flex-wrap:wrap; position:relative; }
+.prm-sec{ margin-top:22px; }
+.prm-sec-sub{ font-size:11.5px; font-weight:400; color:var(--slate-400); margin-left:8px; letter-spacing:0; text-transform:none; }
 .prm-vazio{ font-size:12.5px; color:var(--slate-400); border:1px dashed var(--slate-200); border-radius:var(--radius); padding:12px 14px; }
-.prm-cards{ display:grid; grid-template-columns:repeat(auto-fill,minmax(300px,1fr)); gap:10px; }
-.prm-card{ background:var(--white); border:1px solid var(--coral-200); border-radius:var(--radius); padding:12px 14px; }
-.prm-card-top{ display:flex; justify-content:space-between; align-items:center; gap:8px; }
-.prm-sku{ font-family:var(--mono); font-size:12.5px; font-weight:600; color:var(--slate-900); }
-.prm-card-tit, .prm-sub{ font-size:11px; color:var(--slate-400); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
-.prm-card-nome{ font-size:12.5px; font-weight:600; color:var(--slate-700); margin-top:6px; }
-.prm-card-nums{ display:grid; grid-template-columns:repeat(3,1fr); gap:6px; margin-top:8px; padding-top:8px; border-top:1px solid var(--slate-50); }
-.prm-card-nums b{ display:block; font-family:var(--mono); font-size:13px; color:var(--slate-900); }
-.prm-card-nums span{ font-size:10.5px; color:var(--slate-400); }
-.prm-motivo{ font-size:11.5px; color:var(--slate-600); margin-top:6px; line-height:1.45; white-space:normal; }
-.prm-chip{ font-size:10.5px; font-weight:600; padding:2px 7px; border-radius:20px; background:var(--slate-50); color:var(--slate-600); white-space:nowrap; }
-.prm-st-started{ background:var(--green-50); color:var(--green-600); }
-.prm-st-pending{ background:var(--blue-50); color:var(--blue-600); }
-.prm-st-candidate{ background:var(--slate-50); color:var(--slate-600); }
-.prm-st-programada{ background:var(--blue-50); color:var(--blue-600); }
-.prm-sec-sub{ font-size:11.5px; font-weight:400; color:var(--slate-400); margin-left:6px; letter-spacing:0; text-transform:none; }
-.prm-prog{ background:var(--white); border:1px solid var(--blue-100); border-radius:var(--radius); }
-.prm-prog-l{ display:grid; grid-template-columns:170px minmax(0,1fr) repeat(3,120px); gap:10px; align-items:center; padding:9px 12px; border-top:1px solid var(--slate-50); }
-.prm-prog-l:first-child{ border-top:0; }
-.prm-prog-q{ font-size:12.5px; font-weight:600; color:var(--blue-600); }
-.prm-prog-p{ min-width:0; }
-.prm-prog-p .prm-sub{ display:inline; }
-.prm-prog-n b{ display:block; font-family:var(--mono); font-size:13px; color:var(--slate-900); }
-.prm-prog-n span{ font-size:10.5px; color:var(--slate-400); }
-.prm-prog-tag{ font-size:11px; font-weight:600; color:var(--blue-600); margin-bottom:2px; }
-@media (max-width:768px){ .prm-prog-l{ grid-template-columns:1fr 1fr 1fr; } .prm-prog-q, .prm-prog-p{ grid-column:1 / -1; } }
-.prm-chip-atr{ background:var(--coral-50); color:var(--coral-600); }
-.prm-chip-pix{ background:var(--green-50); color:var(--green-600); }
-.prm-atr-txt{ color:var(--coral-600); }
-.prm-marca{ color:var(--blue-600); font-weight:600; }
-.prm-tipo{ font-size:10.5px; color:var(--slate-400); }
+.prm-nota{ font-size:11.5px; color:var(--slate-400); line-height:1.55; margin:8px 0 0; }
+.prm-pos{ color:var(--green-600) !important; } .prm-neg{ color:var(--coral-500) !important; } .prm-amb{ color:var(--amber-600) !important; }
 .prm-cinza{ color:var(--slate-400); }
-#prm-tabela td{ font-size:12.5px; vertical-align:top; }
-#prm-tabela td small{ color:var(--slate-400); font-size:10.5px; }
-@media (min-width:769px){ #prm-tabela .prm-linha td:not(:first-child):not(:nth-child(3)), #prm-tabela thead th{ white-space:nowrap; } }
-#prm-tabela tbody tr.prm-linha:hover td{ background:var(--slate-50); }
-@media (min-width:769px){ #prm-tabela .prm-linha td:nth-child(3){ min-width:190px; } .prm-gav-t td:not(:first-child), .prm-gav-t th{ white-space:nowrap; } .prm-gav-t td:first-child{ min-width:260px; } }
-#prm-tabela tr.prm-tem-atr td:first-child{ box-shadow:inset 3px 0 0 var(--coral-500); }
-.prm-gav{ background:var(--slate-50); padding:10px 12px; border-radius:8px; }
-.prm-gav-t{ width:100%; border-collapse:collapse; }
-.prm-gav-t th{ font-size:10px; text-transform:uppercase; letter-spacing:.06em; color:var(--slate-400); text-align:left; padding:4px 6px; }
-.prm-gav-t td{ padding:6px; border-top:1px solid var(--slate-100); font-size:12px; vertical-align:top; }
-.prm-gav-t tr.prm-atr td{ background:var(--coral-50); }
-.prm-gav-t tr.prm-eh-ativa td{ background:var(--green-50); }
-.prm-semreb{ font-size:11.5px; color:var(--slate-400); margin-top:8px; white-space:normal; overflow-wrap:anywhere; }
-.empilha .prm-gav-t td[data-rot]::before{ margin-right:10px; }
+.prm-sku{ font-family:var(--code); font-size:12.5px; font-weight:500; color:var(--slate-900); }
+.prm-mlb{ font-family:var(--code); font-size:11.5px; color:var(--slate-600); }
+.prm-sub, .prm-card-tit{ font-size:11.5px; color:var(--slate-400); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.prm-marca{ color:var(--brand-ink); font-weight:500; }
+.prm-tipo{ font-size:11px; color:var(--slate-400); margin-top:2px; }
+.prm-motivo{ font-size:11.5px; color:var(--slate-600); margin-top:4px; line-height:1.45; }
+.prm-chip{ display:inline-block; font-size:10.5px; font-weight:500; padding:2px 7px; border-radius:20px; background:var(--slate-50); color:var(--slate-600); white-space:nowrap; border:1px solid transparent; }
+.prm-st-started{ background:var(--green-50); color:var(--green-600); }
+.prm-st-pending, .prm-st-programada{ background:var(--blue-50); color:var(--blue-600); }
+.prm-chip-atr{ background:var(--coral-50); color:var(--coral-600); border-color:var(--coral-100); }
+.prm-chip-alerta{ background:var(--coral-50); color:var(--coral-600); }
+.prm-chip-amb{ background:var(--amber-50); color:var(--amber-600); }
+.prm-chip-pix{ background:var(--green-50); color:var(--green-600); }
+.prm-seta{ color:var(--slate-400); font-size:12px; margin-left:auto; }
+
+/* indicadores: cada um é um filtro */
+.prm-kpis{ display:grid; grid-template-columns:repeat(5,minmax(0,1fr)); gap:10px; margin-top:14px; }
+.prm-kpi{ text-align:left; display:flex; flex-direction:column; gap:3px; padding:14px 16px; border-radius:var(--radius); cursor:pointer;
+  background:linear-gradient(180deg,rgba(255,255,255,.028),rgba(255,255,255,0) 60%) var(--card); border:1px solid var(--slate-100); color:var(--slate-900); font-family:var(--font);
+  transition:border-color var(--transition), background var(--transition); }
+.prm-kpi:hover{ border-color:var(--slate-200); background:var(--raise); }
+.prm-kpi.on{ border-color:rgba(91,164,236,.6); box-shadow:inset 0 0 0 1px rgba(91,164,236,.6); }
+.prm-kpi-l{ font-size:10.5px; letter-spacing:.06em; text-transform:uppercase; color:var(--slate-400); font-weight:500; }
+.prm-kpi > b{ font-size:26px; font-weight:600; letter-spacing:-.02em; line-height:1.15; color:#F4F6F8; }
+.prm-kpi-d{ font-size:11.5px; color:var(--slate-400); line-height:1.4; }
+.prm-kpi-d b{ font-size:11.5px; font-weight:600; letter-spacing:0; }
+.prm-kpi-atr b{ color:var(--coral-500); }
+.prm-kpi-alerta{ border-color:rgba(239,111,97,.35); }
+.prm-resumo{ display:flex; flex-wrap:wrap; gap:6px 18px; margin-top:10px; font-size:12px; color:var(--slate-400); }
+.prm-resumo b{ color:var(--slate-700); font-weight:600; }
+.prm-resumo button{ background:none; border:0; padding:0; font:inherit; color:inherit; cursor:pointer; text-decoration:underline dotted; text-underline-offset:3px; }
+
+/* ofertas que valem a pena */
+.prm-cards{ display:grid; grid-template-columns:repeat(auto-fill,minmax(310px,1fr)); gap:10px; margin-top:10px; }
+.prm-card{ background:var(--card); border:1px solid var(--slate-100); border-top:2px solid var(--coral-500); border-radius:var(--radius); padding:13px 14px; display:flex; flex-direction:column; gap:8px; }
+.prm-card-top{ display:flex; justify-content:space-between; gap:10px; align-items:flex-start; }
+.prm-card-top > div:first-child{ min-width:0; }
+.prm-ganho{ text-align:right; flex:none; }
+.prm-ganho b{ display:block; font-size:18px; font-weight:600; color:var(--green-600); letter-spacing:-.01em; }
+.prm-ganho span{ font-size:10.5px; color:var(--slate-400); }
+.prm-card-nome{ font-size:12.5px; font-weight:500; color:var(--slate-700); }
+.prm-ab{ width:100%; border-collapse:collapse; font-size:12px; }
+.prm-ab th, .prm-ab td{ padding:4px 6px !important; text-align:right; border-bottom:1px solid rgba(255,255,255,.04) !important; background:none !important; white-space:nowrap; }
+.prm-ab thead th{ font-size:10px !important; text-transform:uppercase; letter-spacing:.06em; color:var(--slate-400) !important; font-weight:500; }
+.prm-ab tbody th{ text-align:left; color:var(--slate-400); font-weight:400; }
+.prm-ab td small{ color:var(--slate-400); font-size:10.5px; margin-left:4px; }
+.prm-card-pe{ display:flex; justify-content:space-between; align-items:center; gap:8px; font-size:11px; color:var(--slate-400); margin-top:auto; padding-top:4px; }
+.prm-link{ font-family:var(--font); font-size:11.5px; color:var(--brand-ink); background:rgba(46,125,214,.1); border:1px solid rgba(91,164,236,.3); border-radius:7px; padding:4px 9px; cursor:pointer; white-space:nowrap; flex:none; }
+.prm-link:hover{ background:rgba(46,125,214,.2); }
+.prm-link.ok{ color:var(--green-600); border-color:var(--green-100); background:var(--green-50); }
+
+/* programadas por campanha */
+.prm-prog{ background:var(--card); border:1px solid var(--slate-100); border-radius:var(--radius); overflow:hidden; margin-top:10px; }
+.prm-prog-g + .prm-prog-g{ border-top:1px solid var(--slate-100); }
+.prm-prog-cab{ width:100%; display:grid; grid-template-columns:170px minmax(0,1fr) 110px 190px 16px; gap:12px; align-items:center; padding:11px 14px; background:none; border:0; color:inherit; font:inherit; text-align:left; cursor:pointer; }
+.prm-prog-cab:hover{ background:var(--raise); }
+.prm-prog-q{ font-size:12.5px; font-weight:600; color:var(--brand-ink); }
+.prm-prog-q.hoje{ color:var(--amber-600); }
+.prm-prog-nome{ font-size:13px; font-weight:500; color:var(--slate-900); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.prm-prog-nome small{ display:block; font-size:11px; font-weight:400; color:var(--slate-400); }
+.prm-prog-n{ font-size:11.5px; color:var(--slate-400); }
+.prm-prog-n b{ font-size:13px; color:var(--slate-900); margin-right:3px; }
+.prm-prog-lista{ background:rgba(255,255,255,.015); border-top:1px solid var(--slate-100); }
+.prm-prog-l{ display:grid; grid-template-columns:130px minmax(0,1fr) 110px 120px 130px 70px; gap:10px; align-items:center; padding:8px 14px 8px 28px; border-top:1px solid rgba(255,255,255,.03); }
+.prm-prog-l:first-child{ border-top:0; }
+.prm-num{ display:flex; flex-direction:column; text-align:right; font-size:12.5px; }
+.prm-num small{ font-size:10.5px; color:var(--slate-400); }
+
+/* tabela */
+.prm-tab-cab{ display:flex; justify-content:space-between; align-items:center; gap:10px; flex-wrap:wrap; }
+.prm-filtros{ display:flex; gap:8px; flex-wrap:wrap; }
+#prm-busca{ width:240px; padding:7px 10px; font-size:12.5px; }
+#prm-tabela{ margin-top:10px; }
+.prm-tab table{ width:100%; }
+.prm-tab td{ font-size:12.5px; vertical-align:top; }
+.prm-tab td small{ display:block; color:var(--slate-400); font-size:10.5px; margin-top:2px; }
+.prm-tab .prm-r{ text-align:right; white-space:nowrap; }
+.prm-tab th.prm-r{ text-align:right; }
+.prm-ord{ color:var(--slate-300); } .prm-ord.on{ color:var(--slate-900); }
+.prm-c-anu{ max-width:340px; }
+.prm-c-ativa{ min-width:170px; max-width:240px; }
+.prm-selos{ display:flex; flex-wrap:wrap; gap:4px; margin-top:5px; }
+.prm-selos:empty{ display:none; }
+.prm-linha{ cursor:pointer; }
+.prm-tab tr.prm-tem-atr > td:first-child{ box-shadow:inset 3px 0 0 var(--coral-500); }
+.prm-tab tr.prm-sub-linha > td{ background:rgba(255,255,255,.015); }
+.prm-tab tr.prm-sub-linha > td:first-child{ padding-left:28px !important; }
+.prm-n-anu{ font-family:var(--font); font-size:10.5px; font-weight:500; color:var(--slate-400); background:var(--slate-50); border-radius:10px; padding:1px 7px; margin-left:4px; }
+.prm-gav-linha > td{ padding:0 !important; background:transparent !important; }
+
+/* gaveta do anúncio */
+.prm-gav{ margin:4px 0 10px; padding:14px 16px; background:rgba(255,255,255,.02); border:1px solid var(--slate-100); border-radius:12px; white-space:normal; }
+.prm-gav-top{ display:flex; justify-content:space-between; gap:10px; align-items:center; font-size:12px; color:var(--slate-400); flex-wrap:wrap; }
+.prm-gav-sec{ font-size:10.5px; letter-spacing:.06em; text-transform:uppercase; color:var(--slate-400); font-weight:500; margin:16px 0 8px; }
+.prm-gav-sec .prm-sec-sub{ font-size:10.5px; }
+.prm-ofs{ display:flex; flex-direction:column; gap:6px; }
+.prm-of{ display:grid; grid-template-columns:minmax(0,1fr) auto; gap:12px; align-items:center; padding:10px 12px; border:1px solid var(--slate-100); border-radius:10px; background:var(--card); }
+.prm-of.ativa{ border-color:var(--green-100); background:linear-gradient(90deg,rgba(61,196,143,.07),transparent 40%) var(--card); }
+.prm-of.atr{ border-color:var(--coral-100); background:linear-gradient(90deg,rgba(239,111,97,.07),transparent 40%) var(--card); }
+.prm-of-nome b{ font-size:12.5px; font-weight:600; color:var(--slate-900); }
+.prm-of-n{ display:grid; grid-template-columns:repeat(5,96px) auto; gap:8px; align-items:center; }
+.prm-of-n > span{ display:flex; flex-direction:column; text-align:right; font-size:12.5px; white-space:nowrap; }
+.prm-of-n small{ font-size:10px; text-transform:uppercase; letter-spacing:.05em; color:var(--slate-400); }
+.prm-of-n em{ font-style:normal; font-size:11px; }
+.prm-sim-b{ font-family:var(--font); font-size:11.5px; background:none; border:1px solid var(--slate-200); color:var(--slate-700); border-radius:7px; padding:4px 9px; cursor:pointer; }
+.prm-sim-b:hover{ border-color:var(--brand-ink); color:#fff; }
+.prm-semreb{ font-size:11.5px; color:var(--slate-400); margin-top:8px; overflow-wrap:anywhere; }
+.prm-gav-duo{ display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1.4fr); gap:20px; }
+
+/* linha do tempo */
+.prm-lt{ position:relative; padding-top:18px; }
+.prm-lt-eixo{ position:absolute; inset:0 0 auto 0; height:16px; }
+.prm-lt-eixo span{ position:absolute; transform:translateX(-50%); font-size:10px; color:var(--slate-400); white-space:nowrap; }
+.prm-lt-eixo span:first-child{ transform:none; }
+.prm-lt-l{ position:relative; height:24px; margin-bottom:4px; background:repeating-linear-gradient(90deg,rgba(255,255,255,.03) 0 1px,transparent 1px calc(100%/45*7)); border-radius:6px; }
+.prm-lt-l i{ position:absolute; top:2px; bottom:2px; border-radius:6px; display:flex; align-items:center; overflow:hidden; }
+.prm-lt-l i span{ font-style:normal; font-size:11px; padding:0 8px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; color:#fff; }
+.prm-lt-ativa{ background:rgba(61,196,143,.35); border:1px solid rgba(61,196,143,.6); }
+.prm-lt-outra{ background:rgba(255,255,255,.08); border:1px solid rgba(255,255,255,.14); }
+.prm-lt-prog{ background:rgba(91,164,236,.3); border:1px dashed rgba(91,164,236,.8); }
+.prm-lt-buraco{ position:relative; margin-top:2px; font-size:11px; color:var(--coral-500); white-space:nowrap; transform:translateX(-2px); width:max-content; max-width:100%; }
+
+/* simulador */
+.prm-sim{ display:grid; grid-template-columns:1fr 1fr; gap:10px; padding:12px; border:1px solid var(--slate-100); border-radius:10px; background:var(--card); }
+.prm-sim label{ display:flex; flex-direction:column; gap:4px; font-size:11px; color:var(--slate-400); }
+.prm-sim input{ font-family:var(--font); font-size:14px; padding:7px 9px; width:100%; }
+.prm-sim-r{ grid-column:1 / -1; display:grid; grid-template-columns:repeat(3,1fr); gap:8px; padding-top:8px; border-top:1px solid var(--slate-100); }
+.prm-sim-r > span{ display:flex; flex-direction:column; gap:2px; }
+.prm-sim-r small{ font-size:10.5px; color:var(--slate-400); }
+.prm-sim-r b{ font-size:16px; font-weight:600; color:#F4F6F8; }
+.prm-sim-r em{ font-style:normal; font-size:11px; color:var(--slate-400); }
+.prm-sim .prm-nota{ grid-column:1 / -1; margin:0; }
+
+/* histórico */
+.prm-hist{ border:1px solid var(--slate-100); border-radius:10px; background:var(--card); padding:10px 12px; }
+.prm-h-svg{ width:100%; height:170px; display:block; }
+.prm-h-svg text{ font-size:10px; fill:var(--slate-400); font-family:var(--font); }
+.prm-h-grade{ stroke:rgba(255,255,255,.05); }
+.prm-h-cheio{ fill:none; stroke:var(--slate-300); stroke-width:1.5; stroke-dasharray:4 3; }
+.prm-h-visto{ fill:none; stroke:var(--brand-ink); stroke-width:2; }
+.prm-h-un{ fill:rgba(61,196,143,.45); }
+.prm-h-leg{ display:flex; flex-wrap:wrap; gap:4px 14px; font-size:11px; color:var(--slate-400); margin-top:6px; }
+.prm-h-leg i{ display:inline-block; width:12px; height:3px; border-radius:2px; margin-right:5px; vertical-align:middle; }
+.prm-h-leg i.visto{ background:var(--brand-ink); } .prm-h-leg i.cheio{ background:var(--slate-300); } .prm-h-leg i.un{ background:rgba(61,196,143,.6); height:8px; }
+
+/* rebate pago pelo ML */
+.prm-sec-cab{ display:flex; align-items:baseline; gap:6px; width:100%; background:none; border:0; padding:0; color:inherit; font:inherit; cursor:pointer; text-align:left; }
+.prm-reb{ display:grid; grid-template-columns:minmax(0,1.2fr) minmax(0,1fr) minmax(0,1fr); gap:16px; margin-top:12px; }
+.prm-reb > div{ background:var(--card); border:1px solid var(--slate-100); border-radius:var(--radius); padding:14px; }
+.prm-barras{ display:flex; align-items:flex-end; gap:10px; height:200px; }
+.prm-barra{ flex:1; display:flex; flex-direction:column; align-items:center; justify-content:flex-end; height:100%; gap:4px; min-width:0; }
+.prm-barra i{ width:100%; max-width:46px; background:rgba(61,196,143,.45); border-radius:6px 6px 2px 2px; }
+.prm-barra.atual i{ background:repeating-linear-gradient(135deg,rgba(61,196,143,.5) 0 6px,rgba(61,196,143,.25) 6px 12px); }
+.prm-barra b{ font-size:11.5px; font-weight:600; color:var(--slate-900); white-space:nowrap; }
+.prm-barra span{ font-size:11px; color:var(--slate-400); }
+.prm-barra small{ font-size:10px; color:var(--slate-400); white-space:nowrap; }
+.prm-reb-t{ font-size:10.5px; letter-spacing:.06em; text-transform:uppercase; color:var(--slate-400); font-weight:500; margin-bottom:10px; }
+.prm-reb-l{ display:grid; grid-template-columns:minmax(0,1fr) 90px 80px; gap:8px; align-items:center; font-size:12px; padding:5px 0; border-top:1px solid rgba(255,255,255,.03); }
+.prm-reb-l:first-of-type{ border-top:0; }
+.prm-reb-l > span{ overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.prm-reb-l i{ height:6px; background:var(--slate-50); border-radius:4px; overflow:hidden; }
+.prm-reb-l i em{ display:block; height:100%; background:rgba(61,196,143,.6); }
+.prm-reb-l small{ text-align:right; color:var(--slate-400); font-size:11px; }
+.prm-reb-l b{ text-align:right; font-weight:600; color:var(--slate-900); }
+
+/* anúncios sem resposta */
+.prm-falha{ position:relative; }
+.prm-falha > button{ cursor:pointer; font-family:var(--font); }
+.prm-falha-pop{ position:absolute; right:0; top:calc(100% + 6px); z-index:30; width:320px; max-width:calc(100vw - 32px); display:flex; flex-direction:column; gap:6px; padding:12px; font-size:12px;
+  background:var(--raise); border:1px solid var(--slate-200); border-radius:10px; box-shadow:var(--shadow-lg); }
+.prm-falha-pop > span{ display:flex; align-items:center; gap:6px; flex-wrap:wrap; }
+.prm-falha-pop small{ color:var(--slate-400); }
+.prm-rodape-txt{ margin-top:18px !important; }
+
+@media (max-width:1200px){
+  .prm-kpis{ grid-template-columns:repeat(3,minmax(0,1fr)); }
+  .prm-of-n{ grid-template-columns:repeat(3,minmax(80px,1fr)); }
+  .prm-gav-duo{ grid-template-columns:1fr; }
+  .prm-reb{ grid-template-columns:1fr 1fr; } .prm-reb > div:first-child{ grid-column:1 / -1; }
+}
+
+/* ── celular: nada mais largo que a tela ── */
 @media (max-width:768px){
-  #prm-busca{ width:100% !important; }
+  .prm-kpis{ grid-template-columns:1fr 1fr; gap:8px; }
+  .prm-kpi{ padding:12px; } .prm-kpi > b{ font-size:22px; }
+  .prm-kpi-reb{ grid-column:1 / -1; }
+  #prm-faixa{ flex-wrap:nowrap; overflow-x:auto; max-width:100%; padding-bottom:2px; scrollbar-width:none; }
+  #prm-faixa button{ flex:none; }
+  .prm-barra-topo{ flex-direction:column; align-items:stretch; }
+  .prm-acoes{ justify-content:space-between; }
   .prm-cards{ grid-template-columns:1fr; }
-  .prm-gav-t thead{ display:none; }
-  .prm-gav-t tr{ display:block; border-top:1px solid var(--slate-100); padding:6px 0; }
-  .prm-gav-t td{ display:inline-block; border:0; padding:2px 6px; }
-  .prm-gav-t td:first-child{ display:block; }
+  .prm-prog-cab{ grid-template-columns:minmax(0,1fr) auto 16px; gap:4px 10px; }
+  .prm-prog-cab .prm-prog-q{ grid-column:1 / 3; }
+  .prm-prog-cab .prm-prog-nome{ grid-column:1 / 2; }
+  .prm-prog-cab .prm-prog-n:nth-of-type(4){ display:none; }
+  .prm-prog-cab .prm-seta{ grid-row:1; grid-column:3; }
+  .prm-prog-l{ grid-template-columns:1fr 1fr 1fr; padding:8px 12px; }
+  .prm-prog-l .prm-sku, .prm-prog-l .prm-sub{ grid-column:1 / -1; }
+  .prm-filtros, .prm-filtros select{ width:100%; } #prm-busca{ width:100% !important; }
+  /* tabela vira cartões */
+  .prm-tab{ overflow:visible !important; border:0 !important; background:none !important; box-shadow:none !important; }
+  .prm-tab table, .prm-tab tbody{ display:block; width:100%; min-width:0 !important; }
+  .prm-tab thead{ display:none; }
+  .prm-tab tr.prm-linha{ display:grid !important; grid-template-columns:1fr 1fr 1fr; gap:6px 10px; padding:12px; margin-bottom:8px; border:1px solid var(--slate-100); border-radius:12px; background:var(--card); }
+  .prm-tab tr.prm-linha > td{ display:block !important; padding:0 !important; border:0 !important; background:none !important; text-align:left !important; white-space:normal; max-width:none; min-width:0; }
+  .prm-tab tr.prm-linha > td.prm-c-anu, .prm-tab tr.prm-linha > td.prm-c-ativa{ grid-column:1 / -1; }
+  .prm-tab tr.prm-linha > td[data-rot]::before{ content:attr(data-rot); display:block; font-size:10px; letter-spacing:.05em; text-transform:uppercase; color:var(--slate-400); margin-bottom:2px; }
+  .prm-tab tr.prm-linha > td.prm-c-anu::before, .prm-tab tr.prm-linha > td.prm-c-ativa::before{ display:none !important; }
+  .prm-tab tr.prm-sub-linha{ margin-left:14px; }
+  .prm-tab tr.prm-tem-atr{ border-left:3px solid var(--coral-500) !important; }
+  .prm-tab tr.prm-tem-atr > td:first-child{ box-shadow:none !important; }
+  .prm-tab tr.prm-gav-linha{ display:block; } .prm-tab tr.prm-gav-linha > td{ display:block; }
+  .prm-gav{ padding:12px; }
+  .prm-of{ grid-template-columns:1fr; }
+  .prm-of-n{ grid-template-columns:repeat(3,minmax(0,1fr)); }
+  .prm-of-n > span{ text-align:left; }
+  .prm-sim-r{ grid-template-columns:1fr 1fr; }
+  .prm-reb{ grid-template-columns:1fr; }
+  .prm-barras{ height:170px; gap:6px; }
+  .prm-barra b{ font-size:10px; } .prm-barra small{ display:none; }
 }
 </style>
 
