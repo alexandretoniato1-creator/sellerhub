@@ -1468,6 +1468,7 @@ td[contenteditable]:focus::after { display:none; }
         <button class="hub-secondary-btn" id="op-tab-estoque" onclick="opGoTab('estoque',this)">Estoque</button>
         <button class="hub-secondary-btn" id="op-tab-cupons" onclick="opGoTab('cupons',this)">Cupons</button>
         <button class="hub-secondary-btn" id="op-tab-promocoes" onclick="opGoTab('promocoes',this)">Promoções</button>
+        <button class="hub-secondary-btn" id="op-tab-afiliados" onclick="opGoTab('afiliados',this)">Afiliados</button>
         <button class="hub-secondary-btn" id="op-tab-marcas" onclick="opGoTab('marcas',this)">Marcas</button>
         <button class="hub-secondary-btn" id="op-tab-lancamentos" onclick="opGoTab('lancamentos',this)">Lançamentos</button>
       </div>
@@ -1501,6 +1502,11 @@ td[contenteditable]:focus::after { display:none; }
         <div id="cup-sku-cab"></div>
         <div id="cup-tabela"></div>
         <div id="cup-rodape"></div>
+      </div>
+      <!-- AFILIADOS — ml_afiliados (função ml-afiliados, 1x por dia: tarifa de venda com afiliados da fatura). 02/12. -->
+      <div id="op-section-afiliados" style="display:none">
+        <div class="page-subtitle" style="margin-top:0">Vendas que vieram de afiliados e quanto você pagou de tarifa por elas, por mês, marca e SKU. O Mercado Livre só cobra (e só mostra) a venda via afiliado cerca de 60 dias depois.</div>
+        <div id="afl-corpo"></div>
       </div>
       <!-- PROMOÇÕES — ml_promo_ofertas (função ml-promo-itens, de hora em hora). 14/10. -->
       <div id="op-section-promocoes" style="display:none">
@@ -2439,6 +2445,8 @@ function opGoTab(tab,btn){
   var sc=document.getElementById('op-section-cupons');
   var spr=document.getElementById('op-section-promocoes');
   if(spr) spr.style.display = tab==='promocoes' ? '' : 'none';
+  var saf=document.getElementById('op-section-afiliados');
+  if(saf) saf.style.display = tab==='afiliados' ? '' : 'none';
   if(sl) sl.style.display = tab==='lancamentos' ? '' : 'none';
   if(sc) sc.style.display = tab==='cupons' ? '' : 'none';
   if(se) se.style.display = tab==='experiencia' ? '' : 'none';
@@ -2449,6 +2457,11 @@ function opGoTab(tab,btn){
   if(tab==='cupons'){
     if(sp) sp.style.display='none';
     if(typeof cupCarregar==='function') cupCarregar();
+    return;
+  }
+  if(tab==='afiliados'){
+    if(sp) sp.style.display='none';
+    if(typeof aflCarregar==='function') aflCarregar();
     return;
   }
   if(tab==='promocoes'){
@@ -14697,6 +14710,320 @@ window.finAbrirSku=function(chave){
     dados:function(){ return _cup.dados; } };
 })();
 </script>
+<script>
+/* ═══════════════════════════════════════════════════════════════════════════
+   AFILIADOS — Catálogo → Afiliados (02/12/2026). SÓ LEITURA do Mercado Livre.
+
+   O pedido não diz que veio de afiliado. O que existe é a "Tarifa de venda com
+   afiliados" na fatura do ML (grupo "Cargos por programa de afiliados", CVAF),
+   uma linha por venda, com pedido, anúncio, valor e data da venda — cobrada
+   cerca de 60 dias DEPOIS da venda. Por isso:
+     · por mês da VENDA (padrão): quanto vendeu via afiliado em cada mês e quanto
+       custou. Os meses recentes ficam incompletos até o ML cobrar (aviso na tela).
+     · por mês da COBRANÇA: o que entrou em cada fatura (bate com a fatura do ML).
+   Fontes: ml_afiliados (linhas), ml_afiliados_fatura (total oficial de cada
+   fatura, para conferir), ml_afiliados_sync. Participação nas vendas do mês:
+   função ml_cupons_agg (pedidos e receita por mês × SKU).
+   Nada daqui altera M.C. ou MPA.
+   ═══════════════════════════════════════════════════════════════════════════ */
+(function AfiliadosModule(){
+  var CONTA='Logbox', DIA=86400000, BRT=3*3600000, ATRASO=60, PARCIAL_DIAS=75;
+  var MES_NOME=['jan','fev','mar','abr','mai','jun','jul','ago','set','out','nov','dez'];
+  var SEM_MARCA='(sem marca)';
+  var _af={ base:'venda', mes:null, marca:'todas', busca:'', ordem:'tarifa', desc:true, dados:null, carregando:false };
+
+  function esc(t){ return String(t==null?'':t).replace(/[&<>"']/g,function(c){ return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]; }); }
+  function fR(v){ return (v===null||v===undefined||!isFinite(v)) ? '—' : 'R$ '+Number(v).toLocaleString('pt-BR',{minimumFractionDigits:2,maximumFractionDigits:2}); }
+  function fR0(v){ return (v===null||v===undefined||!isFinite(v)) ? '—' : 'R$ '+Math.round(v).toLocaleString('pt-BR'); }
+  function fRk(v){ if(v===null||v===undefined||!isFinite(v)) return '—'; var a=Math.abs(v);
+    return a>=1e6 ? 'R$ '+(v/1e6).toFixed(2).replace('.',',')+' mi' : a>=1e4 ? 'R$ '+(v/1e3).toFixed(1).replace('.',',')+' mil' : fR0(v); }
+  function curto(v){ var a=Math.abs(v); return a>=1e6?(v/1e6).toFixed(1).replace('.',',')+' mi':a>=1e3?(v/1e3).toFixed(a>=1e4?0:1).replace('.',',')+' mil':String(Math.round(v)); }
+  function fN(v){ return (Number(v)||0).toLocaleString('pt-BR'); }
+  function fP(v,c){ return (v===null||v===undefined||!isFinite(v)) ? '—' : (v*100).toFixed(c===undefined?1:c).replace('.',',')+'%'; }
+  function dataBR(iso){ return iso ? String(iso).slice(0,10).split('-').reverse().join('/') : '—'; }
+  function diaDe(iso){ return iso ? new Date(new Date(iso).getTime()-BRT).toISOString().slice(0,10) : null; }
+  function mesDe(d){ var x=new Date(d.getTime()-BRT); return x.getUTCFullYear()+'-'+String(x.getUTCMonth()+1).padStart(2,'0'); }
+  function mesSoma(m,n){ var d=new Date(Date.UTC(+m.slice(0,4), +m.slice(5,7)-1+n, 1)); return d.getUTCFullYear()+'-'+String(d.getUTCMonth()+1).padStart(2,'0'); }
+  function nomeMes(m,longo){ var s=MES_NOME[+m.slice(5,7)-1]; return longo ? s+'/'+m.slice(2,4) : s; }
+  function fimMes(m){ return new Date(Date.UTC(+m.slice(0,4), +m.slice(5,7), 0)); }
+  function marcaSku(sku, mapa){ if(!sku||!mapa) return null; if(mapa[sku]) return mapa[sku]; var pai=String(sku).replace(/-[A-Z]{2}$/,''); return (pai!==sku&&mapa[pai])||null; }
+
+  /* Mês da venda ainda recebendo cobranças? O ML cobra as vendas do mês M num
+     lote entre os dias ~8 e ~27 de M+2 (visto: vendas de maio cobradas em 08/07,
+     de setembro em 16–27/11). O mês está completo quando já houve cobrança 40+
+     dias depois do fim dele (o lote dele passou) ou, sem dado, 75 dias depois.
+     Devolve a data prevista de fechamento, ou null se completo. Puro. */
+  function afParcial(mes, agora, ultimaCobranca){
+    var fim=fimMes(mes).getTime()+DIA;
+    if(ultimaCobranca && ultimaCobranca>=fim+40*DIA) return null;
+    if(agora.getTime()>=fim+PARCIAL_DIAS*DIA) return null;
+    return new Date(Math.max(fim+57*DIA, agora.getTime()+DIA));
+  }
+
+  /* Soma das linhas. Estorno (BONUS) entra negativo na tarifa e tira a venda. */
+  function afSomar(L){
+    var o={ vendas:0, faturamento:0, tarifa:0, estornos:0, pedidos:{}, unid:0 };
+    (L||[]).forEach(function(r){
+      var t=Number(r.tarifa)||0;
+      if(t<0){ o.estornos++; o.tarifa+=t; return; }
+      o.vendas++; o.faturamento+=Number(r.valor_venda)||0; o.tarifa+=t; o.unid+=Number(r.quantidade)||1;
+      if(r.order_id) o.pedidos[r.order_id]=1;
+    });
+    o.nPedidos=Object.keys(o.pedidos).length||o.vendas; delete o.pedidos;
+    o.pct=o.faturamento>0?o.tarifa/o.faturamento:null;
+    o.ticket=o.nPedidos>0?o.faturamento/o.nPedidos:null;
+    return o;
+  }
+  function chaveMes(r){ return _af.base==='venda' ? (r.data_venda||'').slice(0,7) : (diaDe(r.cobrado_em)||'').slice(0,7); }
+
+  async function rpcJson(nome, args){
+    var r=await sb.rpc(nome, args); if(r.error) return { data:null, error:r.error };
+    var d=r.data; if(typeof d==='string'){ try{ d=JSON.parse(d); }catch(e){} } return { data:Array.isArray(d)?d:[], error:null };
+  }
+  async function afLer(){
+    var agora=new Date();
+    var r=await Promise.all([
+      sbTodas(function(a,b){ return sbP('ml_afiliados','detail_id,periodo,tipo,tarifa,order_id,item_id,sku,titulo,quantidade,valor_venda,venda_em,data_venda,cobrado_em').eq('conta',CONTA).order('detail_id',{ascending:true}).range(a,b); }, 'afiliados/linhas'),
+      sb.from('ml_afiliados_fatura').select('*').eq('conta',CONTA).order('periodo',{ascending:false}),
+      sb.from('ml_afiliados_sync').select('*').eq('conta',CONTA).limit(1),
+      sbTodas(function(a,b){ return sbP('skus','sku,marca').eq('conta',CONTA).order('sku',{ascending:true}).range(a,b); }, 'afiliados/marcas'),
+      sbTodas(function(a,b){ return sbP('ml_anuncios_atual','item_id,sku,titulo').eq('conta',CONTA).order('item_id',{ascending:true}).range(a,b); }, 'afiliados/anuncios')
+    ]);
+    if(r[0].error) throw r[0].error;
+    var linhas=r[0].data||[];
+    var mapa={}; (r[3].data||[]).forEach(function(x){ if(x.marca) mapa[x.sku]=x.marca; });
+    var marcas=Array.from(new Set(Object.keys(mapa).map(function(k){ return mapa[k]; }))).sort(function(a,b){ return a.localeCompare(b,'pt-BR'); });
+    var i2sku={}, titDe={}; (r[4].data||[]).forEach(function(a){ if(a.sku){ i2sku[a.item_id]=a.sku; if(!titDe[a.sku]) titDe[a.sku]=a.titulo; } });
+    linhas.forEach(function(x){ x.sku=x.sku||i2sku[x.item_id]||null; x._marca=marcaSku(x.sku,mapa)||SEM_MARCA; if(x.sku&&!titDe[x.sku]) titDe[x.sku]=x.titulo; });
+    // vendas totais do mês (para a participação): desde o 1º mês com venda via afiliado
+    var meses=linhas.map(function(x){ return (x.data_venda||'').slice(0,7); }).filter(Boolean).sort();
+    var tot={ data:[], error:null };
+    if(meses.length) tot=await rpcJson('ml_cupons_agg', {p_conta:CONTA, p_de:meses[0]+'-01', p_grao:'month', p_dia:31});
+    var totais=(tot.data||[]).map(function(x){ return { mes:String(x.per).slice(0,7), sku:x.sku, _marca:marcaSku(/^item:/.test(x.sku)?i2sku[x.sku.slice(5)]:x.sku, mapa)||SEM_MARCA,
+      sku2:/^item:/.test(x.sku)?(i2sku[x.sku.slice(5)]||x.sku):x.sku, pedidos:+x.pedidos||0, receita:+x.receita||0 }; });
+    return recalcular({ agora:agora, linhas:linhas, faturas:r[1].data||[], sync:(r[2].data&&r[2].data[0])||null, mapa:mapa, marcas:marcas, titDe:titDe,
+      totais:totais, erroTot:tot.error });
+  }
+  function recalcular(c){
+    if(_af.marca!=='todas' && _af.marca!==SEM_MARCA && c.marcas.indexOf(_af.marca)<0) _af.marca='todas';
+    c.ultCob=c.linhas.reduce(function(m,x){ var t=x.cobrado_em?new Date(x.cobrado_em).getTime():0; return t>m?t:m; }, 0)||null;
+    var passa=function(x){ return _af.marca==='todas' || x._marca===_af.marca; };
+    var L=c.linhas.filter(passa);
+    var porMes={}; L.forEach(function(x){ var k=chaveMes(x); if(k) (porMes[k]||(porMes[k]=[])).push(x); });
+    // meses corridos do primeiro com dado até o atual: mês sem venda via afiliado aparece zerado
+    var comDado=Object.keys(porMes).sort(), atual=mesDe(c.agora);
+    c.meses=[]; if(comDado.length){ for(var m=comDado[0]; m<=atual && c.meses.length<36; m=mesSoma(m,1)) c.meses.push(m); }
+    if(!_af.mes || c.meses.indexOf(_af.mes)<0) _af.mes=null;
+    // padrão: o último mês com dado (por mês da venda, o último COMPLETO com dado)
+    if(!_af.mes && comDado.length){
+      var cand=_af.base==='venda' ? comDado.filter(function(m){ return !afParcial(m,c.agora,c.ultCob); }) : comDado;
+      _af.mes=(cand.length?cand:comDado)[(cand.length?cand:comDado).length-1];
+    }
+    c.porMes={}; c.meses.forEach(function(m){ c.porMes[m]=afSomar(porMes[m]); });
+    var T=c.totais.filter(passa), tm={}; T.forEach(function(x){ var o=tm[x.mes]||(tm[x.mes]={pedidos:0,receita:0}); o.pedidos+=x.pedidos; o.receita+=x.receita; });
+    c.totMes=tm;
+    var doMes=_af.mes?porMes[_af.mes]||[]:[];
+    c.mesLinhas=doMes;
+    c.resumo=_af.mes?afSomar(doMes):afSomar([]);
+    var ant=_af.mes?porMes[mesSoma(_af.mes,-1)]:null; c.anterior=ant?afSomar(ant):null;
+    // por SKU e por marca no mês
+    var ps={}; doMes.forEach(function(x){ var k=x.sku||(x.item_id?x.item_id:'(sem anúncio)'); (ps[k]||(ps[k]=[])).push(x); });
+    var totSku={}; if(_af.base==='venda') c.totais.filter(function(x){ return x.mes===_af.mes; }).forEach(function(x){ var o=totSku[x.sku2]||(totSku[x.sku2]={pedidos:0,receita:0}); o.pedidos+=x.pedidos; o.receita+=x.receita; });
+    c.skus=Object.keys(ps).map(function(k){ var o=afSomar(ps[k]); o.sku=k; o.titulo=c.titDe[k]||(ps[k][0]&&ps[k][0].titulo)||(k==='(sem anúncio)'?'o ML não informou o anúncio dessas vendas':(/^MLB/.test(k)?'anúncio sem SKU no OfficeLed':k)); o.marca=marcaSku(k,c.mapa);
+      var t=totSku[k]; o.partPed=(t&&t.pedidos>0)?o.nPedidos/t.pedidos:null; o.partRec=(t&&t.receita>0)?o.faturamento/t.receita:null; o.porUnid=o.unid>0?o.tarifa/o.unid:null; return o; });
+    var pm={}; c.linhas.filter(function(x){ return chaveMes(x)===_af.mes; }).forEach(function(x){ (pm[x._marca]||(pm[x._marca]=[])).push(x); });
+    var totMarca={}; if(_af.base==='venda') c.totais.filter(function(x){ return x.mes===_af.mes; }).forEach(function(x){ var o=totMarca[x._marca]||(totMarca[x._marca]={pedidos:0,receita:0}); o.pedidos+=x.pedidos; o.receita+=x.receita; });
+    c.porMarca=Object.keys(pm).map(function(m){ var o=afSomar(pm[m]); o.marca=m; var t=totMarca[m]; o.partRec=(t&&t.receita>0)?o.faturamento/t.receita:null; o.partPed=(t&&t.pedidos>0)?o.nPedidos/t.pedidos:null; return o; })
+      .sort(function(a,b){ return (a.marca===SEM_MARCA)-(b.marca===SEM_MARCA) || b.tarifa-a.tarifa; });
+    return c;
+  }
+
+  /* ── Pintura ────────────────────────────────────────────────────────────── */
+  function tile(rot,val,sub,cls){ return '<div class="cup2-kpi '+(cls||'')+'"><span class="cup2-kpi-l">'+rot+'</span><b>'+val+'</b><span class="cup2-kpi-d">'+(sub||'')+'</span></div>'; }
+  function delta(a,b){ return (a===null||b===null||!isFinite(a)||!isFinite(b)||b===0)?null:a/b-1; }
+  function seta(d, ruim){ if(d===null) return ''; var s=d>0, cls=Math.abs(d)<0.005?'cup2-neutro':((s===!!ruim)?'cup2-ruim':'cup2-bom');
+    return '<span class="cup2-delta '+cls+'">'+(s?'▲':'▼')+' '+fP(Math.abs(d),0)+'</span> '; }
+  function faixaMarcas(c){
+    var ops=['todas'].concat(c.marcas); if(c.linhas.some(function(x){ return x._marca===SEM_MARCA; })) ops.push(SEM_MARCA);
+    return '<div class="cup-marcas-faixa" id="afl-faixa">'+ops.map(function(m){
+      var rot=m==='todas'?'Todas as marcas':m===SEM_MARCA?'Sem marca':m;
+      return '<button type="button" data-marca="'+esc(m)+'" class="'+(_af.marca===m?'ativo':'')+'" onclick="aflMarca(this.dataset.marca)">'+esc(rot)+'</button>'; }).join('')+'</div>';
+  }
+  function faixaMeses(c){
+    return '<div class="cup2-meses" id="afl-meses">'+c.meses.slice().reverse().map(function(m){
+      var p=_af.base==='venda' && afParcial(m,c.agora,c.ultCob);
+      return '<button type="button" data-mes="'+m+'" class="'+(_af.mes===m?'ativo':'')+'" onclick="aflMes(this.dataset.mes)">'+nomeMes(m,true)+(p?' <small>parcial</small>':'')+'</button>'; }).join('')+'</div>';
+  }
+  function pintarKpis(c){
+    if(!_af.mes) return '<div class="cup-vazio">Nenhuma venda via afiliado lida ainda'+(_af.marca!=='todas'?' nessa marca':'')+'.</div>';
+    var x=c.resumo, a=(c.anterior&&c.anterior.nPedidos>=20)?c.anterior:null, tm=(_af.base==='venda'&&c.totMes[_af.mes])||null;
+    if(!x.vendas && !x.estornos){
+      var pz=_af.base==='venda' && afParcial(_af.mes,c.agora,c.ultCob);
+      return '<div class="cup-vazio">'+(pz ? 'Nenhuma venda de '+nomeMes(_af.mes,true)+' cobrada ainda. O ML cobra a venda via afiliado cerca de '+ATRASO+' dias depois: as desse mês devem aparecer até '+dataBR(pz.toISOString())+'.'
+        : 'Nenhuma venda via afiliado '+(_af.base==='venda'?'feita':'cobrada')+' em '+nomeMes(_af.mes,true)+(_af.marca!=='todas'?' nessa marca':'')+'.')+'</div>';
+    }
+    var parcial=_af.base==='venda' ? afParcial(_af.mes,c.agora,c.ultCob) : null;
+    var rotAnt=a?'vs '+nomeMes(mesSoma(_af.mes,-1),true):'';
+    var h='<div class="cup2-kpis afl-kpis">'
+      +tile('Vendas via afiliado', fN(x.nPedidos), (a?seta(delta(x.nPedidos,a.nPedidos),false):'')+(tm&&tm.pedidos?fP(x.nPedidos/tm.pedidos)+' dos '+fN(tm.pedidos)+' pedidos':rotAnt))
+      +tile('Faturamento via afiliado', fRk(x.faturamento), (a?seta(delta(x.faturamento,a.faturamento),false):'')+(tm&&tm.receita?fP(x.faturamento/tm.receita)+' da receita de '+fRk(tm.receita):rotAnt), 'afl-kpi-azul')
+      +tile('Tarifa paga', fR0(x.tarifa), (a?seta(delta(x.tarifa,a.tarifa),true):'')+'"Tarifa de venda com afiliados"'+(x.estornos?' · '+x.estornos+' estorno'+(x.estornos>1?'s':''):''), 'cup2-kpi-coral')
+      +tile('Tarifa média', fP(x.pct,2), 'do valor de cada venda via afiliado')
+      +tile('Ticket médio', fR0(x.ticket), tm&&tm.pedidos?'geral do mês: '+fR0(tm.receita/tm.pedidos):'por venda via afiliado')
+      +'</div>';
+    var nota = _af.base==='venda'
+      ? (parcial ? '<p class="cup2-nota afl-aviso">⏳ <b>'+nomeMes(_af.mes,true)+' ainda está chegando.</b> O ML só cobra (e só mostra) a venda via afiliado cerca de '+ATRASO+' dias depois. As vendas desse mês devem aparecer até por volta de '+dataBR(parcial.toISOString())+'.</p>'
+                 : '<p class="cup2-nota">Por mês da venda. O ML cobra a tarifa cerca de '+ATRASO+' dias depois; esse mês já deve estar completo.</p>')
+      : '<p class="cup2-nota">Por mês da cobrança: é o que entrou nas faturas do ML nesse mês (as vendas são de ~2 meses antes).</p>';
+    return h+nota;
+  }
+  function pintarGrafico(c){
+    if(!c.meses.length) return '';
+    var L=c.meses.map(function(m){ var o=c.porMes[m]; return { mes:m, fat:o.faturamento, tar:o.tarifa, parcial:_af.base==='venda'&&!!afParcial(m,c.agora,c.ultCob) }; });
+    var max=Math.max.apply(null,L.map(function(o){ return o.fat; }).concat([1]));
+    var W=640,H=190,top=30,base=H-26,n=L.length,gw=W/Math.max(n,4),bw=Math.min(46,gw*0.5), x0=(W-gw*n)/2;
+    var y=function(v){ return base-(base-top)*v/max; };
+    var s='<svg viewBox="0 0 '+W+' '+H+'" class="cup2-graf" role="img" aria-label="Afiliados mês a mês"><defs><pattern id="afl-hach" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="3" height="6" class="afl-hach"/></pattern></defs>';
+    s+='<line x1="0" x2="'+W+'" y1="'+base+'" y2="'+base+'" class="cup2-eixo"/>';
+    L.forEach(function(o,i){
+      var cx=x0+gw*i+gw/2, sel=o.mes===_af.mes;
+      s+='<g class="cup2-barra-g'+(sel?' sel':'')+'" data-mes="'+o.mes+'" onclick="aflMes(\''+o.mes+'\')" style="cursor:pointer">';
+      s+='<rect x="'+(x0+gw*i+4)+'" y="'+(top-24)+'" width="'+(gw-8)+'" height="'+(H-top+24)+'" rx="8" class="cup2-fundo"/>';
+      s+='<rect x="'+(cx-bw/2)+'" y="'+y(o.fat)+'" width="'+bw+'" height="'+Math.max(0,base-y(o.fat))+'" rx="3" class="'+(o.parcial?'afl-b-parcial':'afl-b-fat')+'"/>';
+      var largo=gw>=80 || sel;
+      if(o.fat>0){
+        s+='<text x="'+cx+'" y="'+(y(o.fat)-(largo?18:6))+'" text-anchor="middle" class="cup2-t-pct">'+curto(o.fat)+'</text>';
+        if(largo) s+='<text x="'+cx+'" y="'+(y(o.fat)-5)+'" text-anchor="middle" class="afl-t-tar">tarifa '+fR0(o.tar)+'</text>';
+      } else s+='<text x="'+cx+'" y="'+(base-8)+'" text-anchor="middle" class="cup2-t-mes">'+(o.parcial?'⏳':'—')+'</text>';
+      s+='<text x="'+cx+'" y="'+(H-8)+'" text-anchor="middle" class="cup2-t-mes">'+nomeMes(o.mes,true)+(o.parcial?' *':'')+'</text>';
+      s+='<title>'+nomeMes(o.mes,true)+': '+fR0(o.fat)+' vendidos via afiliado · tarifa '+fR0(o.tar)+(o.parcial?' · ainda chegando':'')+'</title></g>';
+    });
+    s+='</svg>';
+    return '<div class="cup2-graf-box">'+s+'<div class="cup2-leg"><span><i class="afl-b-fat"></i>Faturamento via afiliado</span>'
+      +(L.some(function(o){ return o.parcial; })?'<span><i class="afl-b-parcial"></i>* mês ainda recebendo cobranças</span>':'')
+      +'<span>'+(_af.base==='venda'?'por mês da venda':'por mês da cobrança')+' · valores em R$ · clique num mês para abrir (a tarifa aparece no mês aberto)</span></div></div>';
+  }
+  function pintarMarcas(c){
+    if(!c.porMarca.length) return '<div class="cup-vazio">Sem vendas via afiliado nesse mês.</div>';
+    var temPart=_af.base==='venda';
+    return '<div class="table-wrap afl-tab"><table><thead class="hub-thead"><tr><th>Marca</th><th>Vendas</th><th>Faturamento</th><th>Tarifa</th><th>Tarifa média</th>'
+      +(temPart?'<th title="Faturamento via afiliado ÷ receita da marca no mês">% da receita</th>':'')+'</tr></thead><tbody class="hub-tbody">'
+      +c.porMarca.map(function(o){ return '<tr data-marca="'+esc(o.marca)+'" class="'+(_af.marca===o.marca?'cup-marca-sel':'')+'" style="cursor:pointer" onclick="aflMarca(this.dataset.marca)">'
+        +'<td style="font-weight:600;color:var(--slate-900)">'+esc(o.marca===SEM_MARCA?'Sem marca':o.marca)+'</td>'
+        +'<td data-rot="Vendas">'+fN(o.nPedidos)+'</td><td data-rot="Faturamento">'+fR0(o.faturamento)+'</td>'
+        +'<td data-rot="Tarifa" style="color:var(--coral-500);font-weight:600">'+fR0(o.tarifa)+'</td><td data-rot="Tarifa média">'+fP(o.pct,2)+'</td>'
+        +(temPart?'<td data-rot="% da receita">'+fP(o.partRec)+'</td>':'')+'</tr>'; }).join('')
+      +'</tbody></table></div>';
+  }
+  function th(rot,campo,dica){ var at=_af.ordem===campo;
+    return '<th style="cursor:pointer;white-space:nowrap"'+(dica?' title="'+esc(dica)+'"':'')+' onclick="aflOrdenar(\''+campo+'\')">'+rot+'<span style="color:'+(at?'var(--slate-900)':'var(--slate-200)')+'"> '+(at?(_af.desc?'▼':'▲'):'↕')+'</span></th>'; }
+  function pintarSkus(c){
+    var q=_af.busca.toLowerCase(), temPart=_af.base==='venda';
+    var L=c.skus.filter(function(o){ return !q || String(o.sku).toLowerCase().indexOf(q)>=0 || String(o.titulo).toLowerCase().indexOf(q)>=0; });
+    var campo=_af.ordem, dir=_af.desc?-1:1;
+    L.sort(function(a,b){ var va=a[campo], vb=b[campo]; if(va===null||va===undefined) return 1; if(vb===null||vb===undefined) return -1; return (va-vb)*dir || (b.tarifa-a.tarifa); });
+    if(!L.length) return '<p class="fin-note">Nenhum SKU nesse filtro.</p>';
+    return '<div class="table-wrap afl-tab"><table><thead class="hub-thead"><tr>'+th('Produto','faturamento')+th('Vendas','nPedidos')+th('Faturamento','faturamento')
+      +th('Tarifa','tarifa','Tarifa de venda com afiliados')+th('Tarifa média','pct','Tarifa ÷ valor da venda')+th('Tarifa por unidade','porUnid')
+      +(temPart?th('% dos pedidos','partPed','Vendas via afiliado ÷ pedidos do SKU no mês'):'')+'</tr></thead><tbody class="hub-tbody">'
+      +L.slice(0,150).map(function(o){ return '<tr data-sku="'+esc(o.sku)+'"><td style="max-width:260px"><div style="font-family:var(--mono);font-size:12.5px;color:var(--slate-900);font-weight:600">'+esc(o.sku)+'</div>'
+        +'<div style="font-size:11px;color:var(--slate-400);overflow:hidden;text-overflow:ellipsis;white-space:nowrap">'+(o.marca?'<span class="cup-sku-marca">'+esc(o.marca)+'</span> · ':'')+esc(o.titulo)+'</div></td>'
+        +'<td data-rot="Vendas">'+fN(o.nPedidos)+'</td><td data-rot="Faturamento">'+fR(o.faturamento)+'</td>'
+        +'<td data-rot="Tarifa" style="color:var(--coral-500);font-weight:600">'+fR(o.tarifa)+'</td><td data-rot="Tarifa média">'+fP(o.pct,2)+'</td>'
+        +'<td data-rot="Tarifa por unidade">'+fR(o.porUnid)+'</td>'+(temPart?'<td data-rot="% dos pedidos">'+fP(o.partPed)+'</td>':'')+'</tr>'; }).join('')
+      +'</tbody></table></div>'+(L.length>150?'<p class="fin-note">Mostrando 150 de '+L.length+'. Use a busca.</p>':'');
+  }
+  function pintarFaturas(c){
+    var F=c.faturas.slice().sort(function(a,b){ return String(b.periodo).localeCompare(String(a.periodo)); }); if(!F.length) return '<div class="cup-vazio">Nenhuma fatura lida ainda.</div>';
+    var somaPer={}; c.linhas.forEach(function(x){ somaPer[x.periodo]=(somaPer[x.periodo]||0)+(Number(x.tarifa)||0); });
+    return '<div class="table-wrap afl-tab"><table><thead class="hub-thead"><tr><th>Fatura</th><th>Total de afiliados (ML)</th><th>Lido venda a venda</th><th>Confere</th></tr></thead><tbody class="hub-tbody">'
+      +F.map(function(f){ var of=(Number(f.tarifa)||0)+(Number(f.estorno)||0), lido=somaPer[f.periodo]||0, ok=Math.abs(of-lido)<Math.max(0.06, Math.abs(of)*0.0005);
+        return '<tr data-periodo="'+esc(f.periodo)+'"><td style="font-weight:600;color:var(--slate-900)">Fatura de '+nomeMes(mesSoma(String(f.periodo).slice(0,7),-1),true)+' <small class="prm-cinza">fecha '+dataBR(f.ate||f.periodo)+'</small>'+(String(f.status).toUpperCase()==='OPEN'?' <small class="afl-aberta">aberta</small>':'')+'</td>'
+          +'<td data-rot="Total de afiliados (ML)">'+(of?fR(of):'—')+'</td><td data-rot="Lido venda a venda">'+(lido?fR(lido):'—')+'</td>'
+          +'<td data-rot="Confere">'+(of===0&&lido===0?'<span class="prm-cinza">sem afiliado</span>':ok?'<span class="prm-pos">✓</span>':'<span class="prm-neg">difere '+fR(of-lido)+'</span>')+'</td></tr>'; }).join('')
+      +'</tbody></table></div><p class="cup2-nota">Total oficial do resumo de cada fatura × soma das linhas lidas uma a uma. A fatura aberta ainda recebe cobranças até fechar.</p>';
+  }
+  function pintarUltimas(c){
+    var L=c.linhas.filter(function(x){ return _af.marca==='todas'||x._marca===_af.marca; }).slice().sort(function(a,b){ return String(b.cobrado_em).localeCompare(String(a.cobrado_em)) || String(b.venda_em).localeCompare(String(a.venda_em)); }).slice(0,15);
+    if(!L.length) return '';
+    return '<div class="table-wrap afl-tab"><table><thead class="hub-thead"><tr><th>Venda</th><th>Cobrado em</th><th>Pedido</th><th>SKU</th><th>Valor</th><th>Tarifa</th></tr></thead><tbody class="hub-tbody">'
+      +L.map(function(x){ return '<tr><td style="font-weight:600;color:var(--slate-900)">'+dataBR(x.data_venda)+'</td><td data-rot="Cobrado em">'+dataBR(diaDe(x.cobrado_em))+'</td>'
+        +'<td data-rot="Pedido"><span class="prm-mlb">'+esc(x.order_id||'—')+'</span></td><td data-rot="SKU"><span class="prm-sku">'+esc(x.sku||x.item_id||'—')+'</span></td>'
+        +'<td data-rot="Valor">'+fR(x.valor_venda)+'</td><td data-rot="Tarifa" style="color:'+((+x.tarifa)<0?'var(--green-600)':'var(--coral-500)')+';font-weight:600">'+fR(x.tarifa)+'</td></tr>'; }).join('')
+      +'</tbody></table></div>';
+  }
+  function selo(c){
+    var s=c.sync; if(!s) return '<span class="cup-selo cup-selo-erro">ainda não lido</span>';
+    var h=new Date(s.lido_em).toLocaleString('pt-BR',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'});
+    return '<span class="cup-selo'+(s.ok===false?' cup-selo-erro':'')+'" title="Fatura do ML: leitura 1 vez por dia">'+(s.ok===false?'⚠ ':'')+'fatura lida '+h+(s.ok===false&&s.erro?' · '+esc(String(s.erro).slice(0,80)):'')+'</span>';
+  }
+  function pintar(){
+    var el=document.getElementById('afl-corpo'); if(!el||!_af.dados) return;
+    var c=_af.dados, filtro=_af.marca!=='todas'?' · '+esc(_af.marca===SEM_MARCA?'sem marca':_af.marca):'', mes=_af.mes?nomeMes(_af.mes,true):'';
+    el.innerHTML='<div class="perf-vg-controls cup2-topo">'+faixaMarcas(c)+'<div class="cup2-acoes">'+selo(c)
+        +'<button class="perf-select" id="afl-btn" style="cursor:pointer" onclick="aflAtualizar()">↻ Ler do ML</button></div></div>'
+      +'<div class="cup2-cab"><div class="afl-base"><button type="button" class="'+(_af.base==='venda'?'ativo':'')+'" onclick="aflBase(\'venda\')">Mês da venda</button>'
+        +'<button type="button" class="'+(_af.base==='cobranca'?'ativo':'')+'" onclick="aflBase(\'cobranca\')">Mês da cobrança</button></div>'+faixaMeses(c)+'</div>'
+      +'<div id="afl-kpis">'+pintarKpis(c)+'</div>'
+      +'<div id="afl-graf">'+pintarGrafico(c)+'</div>'
+      +(_af.mes?'<div class="sec-title cup2-sec">Por marca em '+mes+'</div><div id="afl-marcas">'+pintarMarcas(c)+'</div>'
+        +'<div class="cup-periodo"><div class="sec-title" style="margin:0">Por SKU em '+mes+filtro+'</div><input class="notes-search" id="afl-busca" placeholder="SKU ou título" value="'+esc(_af.busca)+'" style="width:200px;padding:6px 10px;font-size:12px" oninput="aflBuscar(this.value)"></div>'
+        +'<div id="afl-skus">'+pintarSkus(c)+'</div>':'')
+      +'<div class="sec-title cup2-sec">Faturas do ML</div><div id="afl-faturas">'+pintarFaturas(c)+'</div>'
+      +'<div class="sec-title cup2-sec">Últimas cobranças'+filtro+'</div><div id="afl-ultimas">'+pintarUltimas(c)+'</div>'
+      +'<p class="fin-note" style="margin-top:10px">O Mercado Livre não marca no pedido que a venda veio de afiliado: o que aparece é a <strong>"Tarifa de venda com afiliados"</strong> na fatura, uma linha por venda, cobrada cerca de '+ATRASO+' dias depois. '
+      +'Por isso o mês mais recente fica incompleto. Quem divulgou, cliques e a sua campanha para afiliados (percentual, produtos) não aparecem na API. Estorno de tarifa entra negativo. A leitura roda 1 vez por dia.</p>';
+  }
+  window.aflBase=function(b){ _af.base=b==='cobranca'?'cobranca':'venda'; _af.mes=null; _af._escolheu=false; if(_af.dados){ recalcular(_af.dados); pintar(); } };
+  window.aflMes=function(m){ _af.mes=m; _af._escolheu=true; if(_af.dados){ recalcular(_af.dados); pintar(); } };
+  window.aflMarca=function(m){ _af.marca=m||'todas'; if(_af.dados){ recalcular(_af.dados); pintar(); } };
+  window.aflOrdenar=function(campo){ if(_af.ordem===campo) _af.desc=!_af.desc; else { _af.ordem=campo; _af.desc=true; } var el=document.getElementById('afl-skus'); if(el&&_af.dados) el.innerHTML=pintarSkus(_af.dados); };
+  window.aflBuscar=function(v){ _af.busca=String(v||''); var el=document.getElementById('afl-skus'); if(el&&_af.dados) el.innerHTML=pintarSkus(_af.dados); };
+  window.aflCarregar=async function(){
+    var el=document.getElementById('afl-corpo'); if(!el||_af.carregando) return;
+    _af.carregando=true;
+    if(!_af.dados) el.innerHTML='<div class="fin-loading"><div class="fin-spinner"></div> Lendo vendas via afiliado…</div>';
+    try{ _af.dados=await afLer(); pintar(); }
+    catch(e){ console.error('[Afiliados]', e); el.innerHTML='<p class="fin-note">Não consegui ler os afiliados: '+esc(e&&e.message||e)+'</p>'; }
+    _af.carregando=false;
+  };
+  // Lê as 2 faturas mais recentes (a aberta e a última fechada). Leva ~30 s: o ML limita a 5 leituras por minuto.
+  window.aflAtualizar=async function(){
+    var b=document.getElementById('afl-btn'); if(b){ b.disabled=true; b.textContent='lendo a fatura… (~30 s)'; }
+    try{ await fetch(SUPA_URL+'/functions/v1/ml-afiliados',{method:'POST',headers:{'Content-Type':'application/json','apikey':SUPA_KEY,'Authorization':'Bearer '+SUPA_KEY},body:JSON.stringify({n:2})}); }
+    catch(e){ console.warn('[Afiliados] ml-afiliados', e); }
+    _af.dados=null; await window.aflCarregar();
+  };
+  window._afl={ somar:afSomar, parcial:afParcial, estado:_af, dados:function(){ return _af.dados; } };
+})();
+</script>
+<style id="afl-css">
+/* ═══ Afiliados (02/12/2026) — reaproveita cup2-* da aba Cupons ═══ */
+#op-section-afiliados{ max-width:100%; overflow-x:clip; }
+#op-section-afiliados, #op-section-afiliados *{ min-width:0; }
+.afl-kpis{ grid-template-columns:repeat(5,minmax(0,1fr)); }
+.afl-kpi-azul > b{ color:var(--brand-ink); }
+.afl-base{ display:flex; gap:4px; background:var(--slate-50); padding:3px; border-radius:10px; }
+.afl-base button{ font-family:var(--font); font-size:12.5px; padding:6px 12px; border-radius:8px; border:0; background:transparent; color:var(--slate-600); cursor:pointer; }
+.afl-base button.ativo{ background:var(--card); color:var(--slate-900); font-weight:600; box-shadow:0 0 0 1px var(--slate-100); }
+.afl-aviso{ color:var(--amber-600) !important; }
+.afl-aviso b{ color:var(--amber-600); }
+rect.afl-b-fat, i.afl-b-fat{ fill:var(--brand); background:var(--brand); }
+rect.afl-b-parcial{ fill:url(#afl-hach); stroke:var(--brand); stroke-width:1; stroke-dasharray:3 2; }
+i.afl-b-parcial{ border:1px dashed var(--brand); background:repeating-linear-gradient(45deg, rgba(91,164,236,.45) 0 2px, transparent 2px 5px); }
+.afl-hach{ fill:rgba(91,164,236,.45); }
+.afl-t-tar{ font-size:10.5px; fill:var(--coral-500); font-family:var(--font); }
+.afl-aberta{ font-size:10.5px; color:var(--blue-600); font-weight:500; margin-left:4px; }
+.afl-tab td{ font-size:12.5px; }
+@media (min-width:769px){ .afl-tab td:not(:first-child), .afl-tab th{ white-space:nowrap; } }
+.afl-tab tbody tr:hover td{ background:var(--slate-50); }
+@media (max-width:1180px){ .afl-kpis{ grid-template-columns:repeat(3,minmax(0,1fr)); } }
+@media (max-width:768px){
+  .afl-kpis{ grid-template-columns:repeat(2,minmax(0,1fr)); }
+  .afl-base{ width:100%; } .afl-base button{ flex:1; }
+  #afl-busca{ width:100% !important; }
+}
+</style>
 <style id="cup-css">
 
 .cup-periodo{ display:flex; justify-content:space-between; align-items:center; gap:10px; flex-wrap:wrap; margin:26px 0 4px; }
@@ -17130,7 +17457,7 @@ body.mb-apresenta .mb-filtros:hover{ opacity:1; }
   'use strict';
 
   // Containers cujas tabelas viram lista no celular.
-  var ALVOS = ['dash-produtos','ads-tabela','est-tabela','dre-tabela','cup-tabela','cup-semanas','cup-marcas','cup-corpo','prm-tabela','estf-tabela',
+  var ALVOS = ['dash-produtos','ads-tabela','est-tabela','dre-tabela','cup-tabela','cup-semanas','cup-marcas','cup-corpo','afl-corpo','prm-tabela','estf-tabela',
                'mrc-corpo','exp-ofensoras','exp-categorias'];
 
   // Rótulos do cabeçalho, com colspan expandido: a coluna 3 tem que casar com
