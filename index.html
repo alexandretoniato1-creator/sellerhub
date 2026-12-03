@@ -6586,10 +6586,12 @@ window.openCalModal = function(eid, defaultDate) {
       <input id="cev-title" value="${ev?ev.title:''}" placeholder="Ex: Reunião com fornecedor…"></div>
     <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px">
       <div class="m-field"><label>Data</label>
-        <input type="date" id="cev-date" value="${ev?ev.date:(defaultDate||'')}"></div>
+        <input type="date" id="cev-date" value="${ev?ev.date:(defaultDate||'')}" oninput="cevDataRotulo()" onchange="cevDataRotulo()" onblur="cevDataRotulo()"></div>
       <div class="m-field"><label>Horário <span style="color:var(--slate-400);font-weight:400">(opcional)</span></label>
         <input type="time" id="cev-horario" value="${ev?.horario||''}"></div>
     </div>
+    <div class="cev-dias" id="cev-dias">${cevAtalhos()}</div>
+    <div class="cev-data-rot" id="cev-data-rot">${cevDataTexto(ev?ev.date:(defaultDate||''))}</div>
     <div class="m-field"><label>Categoria</label>
       <div style="display:flex;gap:8px;align-items:center">
         <select id="cev-cat-id" style="flex:1;padding:8px 12px;border:1px solid var(--slate-100);border-radius:var(--radius-sm);font-family:var(--font);font-size:14px;outline:none">
@@ -6628,9 +6630,26 @@ window.openCalModal = function(eid, defaultDate) {
   document.getElementById('modal-bg').classList.add('active');
 };
 
+var _SEM=['domingo','segunda-feira','terça-feira','quarta-feira','quinta-feira','sexta-feira','sábado'];
+function cevDataTexto(iso){ if(!iso) return '<span style="color:var(--coral-500)">Escolha a data</span>';
+  var d=new Date(iso+'T12:00:00'); if(isNaN(d)) return '';
+  var hoje=localDateStr(), am=localDateStr(new Date(Date.now()+86400000));
+  return '📅 <b>'+_SEM[d.getDay()]+', '+iso.slice(8,10)+'/'+iso.slice(5,7)+'</b>'+(iso===hoje?' · hoje':iso===am?' · amanhã':''); }
+function cevAtalhos(){ var out=[], cur=(document.getElementById('cev-date')||{}).value;
+  for(var i=0;i<7;i++){ var d=new Date(Date.now()+i*86400000), iso=localDateStr(d);
+    var rot=i===0?'Hoje':i===1?'Amanhã':_SEM[d.getDay()].slice(0,3).replace(/^./,function(c){return c.toUpperCase();})+' '+iso.slice(8,10);
+    out.push('<button type="button" data-d="'+iso+'" onclick="cevDia(this.dataset.d)">'+rot+'</button>'); }
+  return out.join(''); }
+window.cevDia=function(iso){ var el=document.getElementById('cev-date'); if(el){ el.value=iso; } cevDataRotulo(); };
+window.cevDataRotulo=function(){ var el=document.getElementById('cev-date'), r=document.getElementById('cev-data-rot'); if(!el||!r) return;
+  r.innerHTML=cevDataTexto(el.value);
+  document.querySelectorAll('#cev-dias button').forEach(function(b){ b.classList.toggle('on', b.dataset.d===el.value); }); };
 window.saveCalEventNew = async function(eid) {
-  const title = document.getElementById('cev-title').value.trim(); if(!title) return;
-  const date  = document.getElementById('cev-date').value;         if(!date)  return;
+  // iPhone: tira o foco do seletor antes de ler, para a data escolhida valer
+  if(document.activeElement && document.activeElement.blur) document.activeElement.blur();
+  await new Promise(function(r){ setTimeout(r,60); });
+  const title = document.getElementById('cev-title').value.trim(); if(!title){ alert('Coloque um título para o evento.'); return; }
+  const date  = document.getElementById('cev-date').value;         if(!date){ alert('Escolha a data do evento.'); return; }
   const catId = parseInt(document.getElementById('cev-cat-id').value)||null;
   const obs   = document.getElementById('cev-obs').value.trim();
   const horario = document.getElementById('cev-horario').value||null;
@@ -6651,6 +6670,8 @@ window.saveCalEventNew = async function(eid) {
     else { alert('Não consegui salvar o evento. Ele não foi criado.'); return; }
   }
   closeModal(); renderCal();
+  var dS=new Date(date+'T12:00:00'), ev0ok=!document.querySelector('#sync-indicator') || !/Falhou/.test((document.getElementById('sync-text')||{}).textContent||'');
+  if(ev0ok) showSync('Salvo ✓ '+_SEM[dS.getDay()]+' '+date.slice(8,10)+'/'+date.slice(5,7)+(horario?' às '+String(horario).slice(0,5):''), true);
 };
 
 async function saveAgendaNew(ev){
@@ -15023,6 +15044,14 @@ i.afl-b-parcial{ border:1px dashed var(--brand); background:repeating-linear-gra
   .afl-base{ width:100%; } .afl-base button{ flex:1; }
   #afl-busca{ width:100% !important; }
 }
+</style>
+<style id="cev-css">
+.cev-dias{ display:flex; gap:6px; overflow-x:auto; margin:-4px 0 6px; padding-bottom:2px; scrollbar-width:none; }
+.cev-dias::-webkit-scrollbar{ display:none; }
+.cev-dias button{ flex:none; font-family:var(--font); font-size:12px; padding:6px 11px; border-radius:20px; border:1px solid var(--slate-100); background:var(--slate-50); color:var(--slate-600); cursor:pointer; }
+.cev-dias button.on{ background:var(--brand); border-color:var(--brand); color:#fff; font-weight:600; }
+.cev-data-rot{ font-size:13px; color:var(--slate-600); margin:0 0 12px; }
+.cev-data-rot b{ color:var(--slate-900); font-weight:600; }
 </style>
 <style id="cup-css">
 
