@@ -15332,6 +15332,7 @@ var HubMC=(function(){
   function fR(v){ return n(v)===null ? '—' : 'R$ '+Number(v).toLocaleString('pt-BR',{minimumFractionDigits:2,maximumFractionDigits:2}); }
   function fR0(v){ return n(v)===null ? '—' : 'R$ '+Math.round(Number(v)).toLocaleString('pt-BR'); }
   function fP(v,c){ return n(v)===null ? '—' : Number(v).toFixed(c===undefined?1:c).replace('.',',')+'%'; }
+  function fPP(v){ if(n(v)===null) return '—'; var a=Math.abs(v); if(a<0.05) return '0,0 p.p.'; return (v>0?'+':'−')+a.toFixed(1).replace('.',',')+' p.p.'; }
   function fDif(v){ if(n(v)===null) return '—'; if(Math.abs(v)<0.005) return 'R$ 0,00'; return (v>0?'+':'−')+'R$ '+Math.abs(v).toLocaleString('pt-BR',{minimumFractionDigits:2,maximumFractionDigits:2}); }
   function fPP(v){ if(n(v)===null) return '—'; return (v>0?'+':v<0?'−':'')+Math.abs(v).toFixed(1).replace('.',',')+' p.p.'; }
   function brt(iso){ return new Date(new Date(iso).getTime()-3*3600000); }
@@ -15351,6 +15352,7 @@ var HubMC=(function(){
   function linkPromo(item){ return 'https://vendedores.mercadolivre.com.br/anuncios/lista/promos?page=1&search='+encodeURIComponent(String(item||'').replace(/^MLB/i,'')); }
 
   /* Monta a visão por anúncio. Função pura (o teste confere). */
+  var QUEDA_MC=3;   // p.p. de M.C. que o Ale aceita perder para ficar mais competitivo (04/12)
   function prmMontar(anuncios, ofertas, mapa, fimDe, mcDe, vendaDia){
     var por={}; (ofertas||[]).forEach(function(o){ (por[o.item_id]=por[o.item_id]||[]).push(o); });
     return (anuncios||[]).map(function(a){
@@ -15397,6 +15399,29 @@ var HubMC=(function(){
       // promoção sem rebate quando existe oferta com rebate
       var comReb=o.ofertas.filter(function(x){ return x.defineP; }).sort(function(x,y){ return (n(y.recebe)||0)-(n(x.recebe)||0); });
       o.semRebMelhor = (A && !(o.rebate>0) && comReb.length) ? comReb[0] : null;
+      /* MAIS COMPETITIVAS (04/12, pedido do Ale): o anúncio está numa promoção SEM
+         rebate (desconto próprio etc.) e o ML oferece uma com rebate num preço
+         menor. Como o preço cai, você recebe menos e ela não é "atrativa" — mas
+         vale mostrar se a M.C. (conta do Hub) cair no máximo QUEDA_MC p.p. */
+      o.competitivas=[]; o.compSemMc=[]; o.melhorComp=null;
+      if(A && !(o.rebate>0)){
+        o.ofertas.forEach(function(x){
+          if(x.atrativa || !x.defineP || !(x.preco < A.preco-0.005)) return;
+          if(x.mc===null || x.mc===undefined || o.mcPromo===null || o.mcPromo===undefined){ o.compSemMc.push(x); return; }
+          x.quedaMc = o.mcPromo - x.mc;
+          if(x.quedaMc <= QUEDA_MC+1e-9){ x.competitiva=true; o.competitivas.push(x); }
+        });
+        // a mais competitiva primeiro: menor preço; empate, a de M.C. maior
+        o.competitivas.sort(function(x,y){ return (x.preco-y.preco) || (y.mc-x.mc); });
+        o.competitivas.forEach(function(x){
+          var dias=Math.max(0, Math.min(30, x.fimEf ? diasAte(x.fimEf) : 30));
+          // M.C. em R$ por venda (Hub): o que de fato muda na margem, já com a tarifa menor do rebate
+          x.mcRs = x.mc*x.preco/100; x.mcRsHoje = o.mcPromo*A.preco/100; x.difMcRs = x.mcRs - x.mcRsHoje;
+          x.custoMes=x.difMcRs*vd*dias; x.diasGanho=dias;
+          x.descExtra = A.preco>0 ? (A.preco-x.preco)/A.preco : null;
+        });
+        o.melhorComp=o.competitivas[0]||null;
+      }
       return o;
     });
   }
@@ -15504,13 +15529,14 @@ var HubMC=(function(){
 
   /* ── filtros ── */
   var FILTROS=[['todos','Todos os anúncios'],['atrativa','Com oferta que vale a pena'],['vence','Promoção vence em até 3 dias'],['cheio','No preço cheio, com oferta esperando'],
-    ['semRebMelhor','Sem rebate, com opção melhor'],['programada','Com oferta programada'],['pix','Com Pix 100% ML'],['rebate','Com rebate ativo'],['semRebate','Promoção sem rebate'],['semPromo','Sem promoção ativa']];
+    ['competitiva','Mais competitiva (sem rebate hoje)'],['semRebMelhor','Sem rebate, com opção melhor'],['programada','Com oferta programada'],['pix','Com Pix 100% ML'],['rebate','Com rebate ativo'],['semRebate','Promoção sem rebate'],['semPromo','Sem promoção ativa']];
   function passa(o){
     var f=_p.filtro;
     if(f==='atrativa') return o.atrativas.length>0;
     if(f==='vence') return o.vence;
     if(f==='cheio') return o.cheioComOferta;
     if(f==='semRebMelhor') return !!o.semRebMelhor;
+    if(f==='competitiva') return o.competitivas.length>0;
     if(f==='rebate') return o.rebate>0;
     if(f==='semRebate') return !!o.ativa && !(o.rebate>0);
     if(f==='semPromo') return !o.ativa;
@@ -15545,6 +15571,7 @@ var HubMC=(function(){
     var vence=L.filter(function(o){ return o.vence; }), semFila=vence.filter(function(o){ return o.semFila; }).length;
     var cheio=L.filter(function(o){ return o.cheioComOferta; }).length;
     var semRebM=L.filter(function(o){ return !!o.semRebMelhor; }).length;
+    var comp=L.filter(function(o){ return o.competitivas.length; });
     var reb=rebateResumo(c);
     function k(f,rot,val,sub,cls){ return '<button type="button" class="prm-kpi'+(cls?' '+cls:'')+(_p.filtro===f?' on':'')+'" onclick="prmKpi(\''+f+'\')"><span class="prm-kpi-l">'+rot+'</span><b>'+val+'</b><span class="prm-kpi-d">'+sub+'</span></button>'; }
     var comReb=L.filter(function(o){ return o.rebate>0; });
@@ -15555,7 +15582,7 @@ var HubMC=(function(){
       +k('atrativa','Ofertas que valem a pena', String(atr.reduce(function(s,o){ return s+o.atrativas.length; },0)), atr.length?'≈ '+fR0(ganho)+' a mais no mês · '+atr.length+' anúncio(s)':'nenhuma agora', atr.length?'prm-kpi-atr':'')
       +k('vence','Vencem em até 3 dias', String(vence.length), vence.length?(semFila?'<b class="prm-neg">'+semFila+' sem nada na fila</b> · voltam ao preço cheio':'todos têm outra na fila'):'nenhuma', semFila?'prm-kpi-alerta':'')
       +k('cheio','No preço cheio com oferta', String(cheio), cheio?'têm oferta com rebate esperando':'nenhum', '')
-      +k('semRebMelhor','Sem rebate, com opção melhor', String(semRebM), semRebM?'promoção ativa sem rebate e oferta com rebate disponível':'nenhum', '')
+      +k('competitiva','Mais competitivas', String(comp.length), comp.length?'promoção sem rebate hoje · oferta com rebate, preço menor, M.C. cai até '+QUEDA_MC+' p.p.':(semRebM?semRebM+' sem rebate, mas nenhuma oferta dentro de '+QUEDA_MC+' p.p.':'nenhuma agora'), comp.length?'prm-kpi-comp':'')
       +'<button type="button" class="prm-kpi prm-kpi-reb" onclick="prmRebate(true)"><span class="prm-kpi-l">Rebate pago pelo ML</span>'
         +(reb ? '<b class="prm-pos">'+fR0(reb.d30)+'</b><span class="prm-kpi-d">últimos 30 dias · '+reb.rotAnt+' '+fR0(reb.mesAnt)+' · ver detalhe</span>'
               : c.rebErro ? '<b class="prm-cinza">—</b><span class="prm-kpi-d">não consegui ler agora · tente o ↻</span>'
@@ -15632,6 +15659,41 @@ var HubMC=(function(){
     }).join('')+'</div></div>';
   }
 
+  /* Mais competitivas (04/12): promoção sem rebate hoje × oferta com rebate num
+     preço menor, M.C. caindo até QUEDA_MC p.p. Um cartão por anúncio, com a mais
+     competitiva (menor preço dentro do limite); as outras ficam na gaveta. */
+  function pintarCompetitivas(L){
+    var A=L.filter(function(o){ return o.melhorComp; });
+    var semMc=L.filter(function(o){ return !o.melhorComp && o.compSemMc.length; }).length;
+    if(!A.length && !semMc) return '';
+    A.sort(function(a,b){ return (a.melhorComp.quedaMc-b.melhorComp.quedaMc) || (b.vendaDia-a.vendaDia); });
+    var ab=!!_p.compAberto, mostrar=ab?A:A.slice(0,6);
+    return '<div class="prm-sec" id="prm-comp"><div class="sec-title">Mais competitivas <span class="prm-sec-sub">sua promoção hoje não tem rebate; estas têm rebate do ML num preço menor e a M.C. cai até '+QUEDA_MC+' p.p.</span></div>'
+      +(A.length?'<div class="prm-cards">'+mostrar.map(function(o){
+        var x=o.melhorComp, At=o.ativa, outras=o.competitivas.length-1;
+        var lin=function(rot,hoje,nova,cls){ return '<tr><th>'+rot+'</th><td>'+hoje+'</td><td class="'+(cls||'')+'">'+nova+'</td></tr>'; };
+        return '<div class="prm-card prm-card-comp">'
+          +'<div class="prm-card-top"><div><span class="prm-sku">'+esc(o.sku||o.item_id)+'</span> '+chipStatus(x)+'<div class="prm-card-tit">'+esc(o.titulo)+'</div></div>'
+            +'<div class="prm-ganho prm-ganho-comp"><b>−'+fP(100*x.descExtra,1)+'</b><span>no preço · M.C. '+fPP(-x.quedaMc)+'</span></div></div>'
+          +'<div class="prm-card-nome">'+esc(x.nome)+(validade(x)?' · '+esc(validade(x)):'')+(outras>0?' · <span class="prm-cinza">+'+outras+' outra'+(outras>1?'s':'')+' dentro do limite</span>':'')+'</div>'
+          +'<div class="prm-card-nome prm-cinza">Hoje: '+esc(At.nome)+' (sem rebate)</div>'
+          +'<table class="prm-ab"><thead><tr><th></th><th>Hoje</th><th>Com a oferta</th></tr></thead><tbody>'
+            +lin('Preço', fR(At.preco), fR(x.preco)+' <small>'+fDif(x.dif_preco)+'</small>', 'prm-pos')
+            +lin('ML banca', 'R$ 0,00', fR(x.rebate_rs)+' <small>'+fP(x.meli_pct)+'</small>', 'prm-pos')
+            +lin('Você recebe', fR(At.recebe!==null?At.recebe:At.preco), fR(x.recebe)+' <small>'+fDif(x.dif_recebe)+'</small>', x.dif_recebe<0?'prm-neg':'prm-pos')
+            +lin('M.C.', mcCel(o.mcPromo,o.mcHub), mcCel(x.mc,o.mcHub)+' <small>'+fPP(-x.quedaMc)+'</small>')
+            +lin('M.C. por venda', fR(x.mcRsHoje), fR(x.mcRs)+' <small>'+fDif(x.difMcRs)+'</small>', x.difMcRs<-0.005?'prm-neg':'prm-pos')
+          +'</tbody></table>'
+          +'<div class="prm-card-pe"><span>'+(o.vendaDia>0?'margem no ritmo de hoje ('+o.vendaDia.toFixed(1).replace('.',',')+' vendas/dia): '+fDif(x.custoMes)+' em '+Math.round(x.diasGanho)+' dias, sem contar as vendas a mais':'sem venda nos últimos 30 dias')+'</span>'+btnLink(o.item_id)+'</div>'
+          +'</div>';
+      }).join('')+'</div>'
+      +(A.length>6?'<button type="button" class="prm-mais" onclick="prmComp()">'+(ab?'Mostrar menos':'Ver todas as '+A.length)+'</button>':''):'')
+      +'<p class="prm-nota">Preço menor com rebate do ML no lugar da sua promoção sem rebate: ganha competitividade (preço menor e selo da campanha); a margem por venda muda pouco — às vezes até sobe, porque o rebate baixa a tarifa. '
+      +'Entra aqui só se a M.C. no preço da oferta, com a conta do Hub, cair no máximo '+QUEDA_MC+' p.p. em relação à de hoje.'
+      +(semMc?' '+semMc+' anúncio(s) com oferta assim ficaram de fora porque a M.C. do Hub não confere para o SKU (veja na gaveta).':'')+'</p></div>';
+  }
+  window.prmComp=function(){ _p.compAberto=!_p.compAberto; pintarTopo(); };
+
   /* Rebate pago pelo ML (item 16) */
   var MESES=['jan','fev','mar','abr','mai','jun','jul','ago','set','out','nov','dez'];
   function rotMes(ym){ return MESES[+ym.slice(5,7)-1]+'/'+ym.slice(2,4); }
@@ -15705,7 +15767,8 @@ var HubMC=(function(){
     if(o.atrativas.length) s.push('<span class="prm-chip prm-chip-atr">'+o.atrativas.length+' vale'+(o.atrativas.length>1?'m':'')+' a pena</span>');
     if(o.vence) s.push('<span class="prm-chip '+(o.semFila?'prm-chip-alerta':'prm-chip-amb')+'">'+(o.venceEm<0?'venceu ':'vence ')+diaBR(o.ativa.fimEf)+(o.semFila?' · sem fila':'')+'</span>');
     if(o.cheioComOferta) s.push('<span class="prm-chip prm-chip-amb">preço cheio · oferta esperando</span>');
-    if(o.semRebMelhor) s.push('<span class="prm-chip prm-chip-amb">sem rebate · há opção melhor</span>');
+    if(o.melhorComp) s.push('<span class="prm-chip prm-chip-comp">mais competitiva · '+fR(o.melhorComp.preco)+' · M.C. '+fPP(-o.melhorComp.quedaMc)+'</span>');
+    else if(o.semRebMelhor) s.push('<span class="prm-chip prm-chip-amb">sem rebate · há opção melhor</span>');
     if(o.programadas.length) s.push('<span class="prm-chip prm-st-programada">⚡ '+esc(validade(o.programadas[0]))+'</span>');
     return s.join('');
   }
@@ -15797,7 +15860,7 @@ var HubMC=(function(){
       +'<div class="prm-ofs">'+linhas.map(function(x){
         var eA=o.ativa && x.chave===o.ativa.chave;
         return '<div class="prm-of'+(x.atrativa?' atr':'')+(eA?' ativa':'')+'">'
-          +'<div class="prm-of-nome"><b>'+esc(x.nome)+'</b> '+chipStatus(x)+(x.atrativa?' <span class="prm-chip prm-chip-atr">vale a pena</span>':'')
+          +'<div class="prm-of-nome"><b>'+esc(x.nome)+'</b> '+chipStatus(x)+(x.atrativa?' <span class="prm-chip prm-chip-atr">vale a pena</span>':'')+(x.competitiva?' <span class="prm-chip prm-chip-comp">mais competitiva · M.C. '+fPP(-x.quedaMc)+'</span>':'')
             +'<div class="prm-tipo">'+esc(TIPO[x.tipo]||x.tipo)+(eA?' · a que o comprador vê':'')+(x.so_pix?' · só no Pix':'')+(validade(x)?' · '+esc(validade(x)):'')+'</div>'
             +(x.motivo?'<div class="prm-motivo">'+esc(x.motivo)+'</div>':'')+'</div>'
           +'<div class="prm-of-n"><span><small>Preço</small>'+(x.preco?fR(x.preco):(x.so_pix?'no Pix':'—'))+'</span>'
@@ -15913,6 +15976,7 @@ var HubMC=(function(){
         +'<div class="prm-acoes">'+pintarSelo(c)+'<button class="perf-select" id="prm-btn" style="cursor:pointer" onclick="prmAtualizar()">↻ Ler do ML</button></div></div>'
       +pintarKpis(Lm, c)
       +pintarAtrativas(Lm)
+      +pintarCompetitivas(Lm)
       +pintarProgramadas(Lm)
       +'<div class="prm-sec" id="prm-tab-topo"><div class="prm-tab-cab"><div class="sec-title" style="margin:0">Promoções por anúncio</div>'
         +'<div class="prm-filtros"><select class="perf-select" id="prm-filtro" onchange="prmFiltro(this.value)">'
@@ -16238,6 +16302,14 @@ var HubMC=(function(){
   .prm-barras{ height:170px; gap:6px; }
   .prm-barra b{ font-size:10px; } .prm-barra small{ display:none; }
 }
+
+/* Mais competitivas (04/12) */
+.prm-chip-comp{ background:var(--blue-50); color:var(--blue-600); }
+.prm-card-comp{ border-top-color:var(--brand); }
+.prm-ganho-comp b{ color:var(--brand-ink) !important; }
+.prm-kpi-comp b{ color:var(--brand-ink); }
+.prm-mais{ margin-top:10px; font-family:var(--font); font-size:12px; color:var(--brand-ink); background:none; border:1px solid var(--slate-100); border-radius:8px; padding:6px 12px; cursor:pointer; }
+@media (max-width:768px){ .prm-card-comp .prm-ab td small{ display:block; margin:1px 0 0; } }
 </style>
 
 <script>
