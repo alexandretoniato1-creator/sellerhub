@@ -9435,8 +9435,21 @@ window.finAbrirSku=function(chave){
       };
     }).filter(function(o){ return o.receita>0; })
       .sort(function(a,b){ return b.receita-a.receita; });
+    function antDe(k){
+      var o=agA.porSku[k]; if(!o || !(o.receita>0)) return null;
+      var h=hubDe(k), mcVal=h ? o.receita*h.mcPct : null, mpaVal=mcVal!==null ? mcVal-o.ads : null;
+      return { receita:o.receita, unidades:o.unidades,
+               precoMedio: o.unidades>0 ? o.receita/o.unidades : null,
+               mpaVal:mpaVal, mpaPct: mpaVal!==null ? mpaVal/o.receita : null,
+               tacos: o.ads/o.receita };
+    }
+    linhas.forEach(function(o){ o.ant=antDe(o.sku); });
+    var temAgora={}; linhas.forEach(function(o){ temAgora[o.sku]=1; });
+    var zerados=Object.keys(agA.porSku).filter(function(k){ return !temAgora[k] && agA.porSku[k].receita>0; })
+      .map(function(k){ return { sku:k, titulo:titDe[k]||k, receita:0, unidades:0, zerado:true, ant:antDe(k) }; })
+      .sort(function(a,b){ return b.ant.receita-a.ant.receita; });
 
-    return { j:j, tot:tot, totA:totA, serie:serie, linhas:linhas,
+    return { j:j, tot:tot, totA:totA, serie:serie, linhas:linhas, zerados:zerados,
              reputacao:d.reputacao, snapDate:d.snapDate,
              diasSemFin:diasSemFin, diasVenda:diasVenda.length,
              diasPrelim:Object.keys(ag.diasPrelim).sort(),
@@ -10201,10 +10214,39 @@ window.finAbrirSku=function(chave){
       var s=th.querySelector('.ord'); if(s) s.textContent = on ? (ord.dir<0?' ▼':' ▲') : '';
     });
     _dash.aberta=null;
-    if(!L.length){
+    if(!L.length && !(c.zerados||[]).some(function(o){ return !q || String(o.sku).toLowerCase().indexOf(q)>=0 || String(o.titulo||'').toLowerCase().indexOf(q)>=0; })){
       corpo.innerHTML='<tr><td colspan="13" class="dash-vazio">Nenhum SKU com “'+desc(q)+'” no período.</td></tr>';
       return;
     }
+    var Z=(c.zerados||[]).filter(function(o){
+      return !q || String(o.sku).toLowerCase().indexOf(q)>=0 || String(o.titulo||'').toLowerCase().indexOf(q)>=0;
+    });
+    if(n && Z.length) n.textContent += ' · '+Z.length+' zeraram';
+    // Variação contra o período comparado, numa linha pequena embaixo do valor.
+    function vr(o, campo, tipo, inv, fmt){
+      if(!o.ant) return '';
+      var d=delta(o[campo], o.ant[campo], tipo, inv); if(!d) return '';
+      var a=o.ant[campo], t=(a===null||a===undefined)?'':' title="período comparado: '+fmt(a)+'"';
+      return '<div class="dash-var"'+t+'>'+d+'</div>';
+    }
+    function fPct1(v){ return dpct(v,1); } function fPct2(v){ return dpct(v,2); }
+    function antes(v,fmt){ return (v===null||v===undefined||!isFinite(v)) ? '—' : '<div class="dash-var" title="período comparado">antes '+fmt(v)+'</div>'; }
+    var linhasZ=Z.map(function(o){
+      var a=o.ant;
+      return '<tr class="dash-zerado" data-sku="'+desc(o.sku)+'" title="Vendeu no período comparado e nada agora">'
+        +'<td class="dash-prod-sku" data-rot=""><div class="dash-sku">'+desc(o.sku)+' <span class="dash-zerou">zerou</span></div>'
+          +'<div class="dash-tit">'+desc(o.titulo)+'</div></td>'
+        +'<td class="k" data-rot="Faturado">'+dfmtR(0)+vr(o,'receita','%',false,dfmtR)+'</td>'
+        +'<td data-rot="Repres.">—</td>'
+        +'<td data-rot="Unidades">0'+vr(o,'unidades','%',false,dfmtN)+'</td>'
+        +'<td data-rot="Preço médio">'+antes(a.precoMedio,dfmtR)+'</td>'
+        +'<td data-rot="Rebate">—</td><td data-rot="M.C.">—</td>'
+        +'<td class="k" data-rot="MPA">'+antes(a.mpaPct,fPct1)+'</td>'
+        +'<td data-rot="MPA R$">'+antes(a.mpaVal,dfmtR)+'</td>'
+        +'<td class="k" data-rot="TACOS">'+antes(a.tacos,fPct2)+'</td>'
+        +'<td data-rot="Desvio ADS">—</td><td data-rot="Conversão">—</td><td data-rot="Custo ML">—</td>'
+        +'</tr>';
+    }).join('');
     corpo.innerHTML=L.map(function(o){
       var rep=fat>0?o.receita/fat:0;
       var corCusto = o.custoMLPct===null?'':(o.custoMLPct>0.30?'var(--coral-500)':(o.custoMLPct>0.22?'var(--amber-600)':'var(--slate-600)'));
@@ -10220,23 +10262,24 @@ window.finAbrirSku=function(chave){
           +'<div class="dash-sku">'+desc(o.sku)
           +(o.viaLink?' <span title="linkado manualmente ao Hub" style="color:var(--blue-600);font-weight:400">↔ '+desc(o.skuHub)+'</span>':'')+'</div>'
           +'<div class="dash-tit">'+desc(o.titulo)+'</div></td>'
-        +'<td class="k" data-rot="Faturado">'+dfmtR(o.receita)+'</td>'
+        +'<td class="k" data-rot="Faturado">'+dfmtR(o.receita)
+          +(o.ant ? vr(o,'receita','%',false,dfmtR) : '<div class="dash-var"><span class="dash-novo" title="sem venda no período comparado">novo</span></div>')+'</td>'
         +'<td data-rot="Repres.">'+dpct(rep,1)+'</td>'
-        +'<td data-rot="Unidades">'+dfmtN(o.unidades)+'</td>'
-        +'<td data-rot="Preço médio">'+dfmtR(o.precoMedio)+'</td>'
+        +'<td data-rot="Unidades">'+dfmtN(o.unidades)+vr(o,'unidades','%',false,dfmtN)+'</td>'
+        +'<td data-rot="Preço médio">'+dfmtR(o.precoMedio)+vr(o,'precoMedio','%',false,dfmtR)+'</td>'
         +'<td data-rot="Rebate" title="'+(o.rebateVal!==null?dfmtR(o.rebateVal)+' bancados pelo ML':'sem leitura de descontos')+'"'
           +(o.rebatePct>0?' style="color:var(--green-600)"':'')+'>'+(o.rebatePct===null?'—':dpct(o.rebatePct,1))+'</td>'
         +'<td data-rot="M.C.">'+(o.mcPct===null?'<span style="color:var(--slate-300)">sem plano</span>':dpct(o.mcPct,1))+'</td>'
-        +'<td class="k" data-rot="MPA" style="color:'+corMpa+'">'+dpct(o.mpaPct,1)+'</td>'
-        +'<td data-rot="MPA R$"'+(o.mpaVal<0?' style="color:var(--coral-500)"':'')+'>'+dfmtR(o.mpaVal)+'</td>'
-        +'<td class="k" data-rot="TACOS"'+(corTacos?' style="color:'+corTacos+'"':'')+'>'+dpct(o.tacos,2)+'</td>'
+        +'<td class="k" data-rot="MPA" style="color:'+corMpa+'">'+dpct(o.mpaPct,1)+vr(o,'mpaPct','pp',false,fPct1)+'</td>'
+        +'<td data-rot="MPA R$"'+(o.mpaVal<0?' style="color:var(--coral-500)"':'')+'>'+dfmtR(o.mpaVal)+vr(o,'mpaVal','%',false,dfmtR)+'</td>'
+        +'<td class="k" data-rot="TACOS"'+(corTacos?' style="color:'+corTacos+'"':'')+'>'+dpct(o.tacos,2)+vr(o,'tacos','pp',true,fPct2)+'</td>'
         +'<td data-rot="Desvio ADS" style="color:'+corDesv+'">'+dpp(o.desvio)+'</td>'
         +'<td data-rot="Conversão">'+dpct(o.conversao,2)+'</td>'
         +'<td data-rot="Custo ML" style="color:'+corCusto+'">'+dpct(o.custoMLPct,1)+'</td>'
         +'</tr>'
         +'<tr class="dash-card-row" id="'+idCard(o.sku)+'" style="display:none">'
         +'<td colspan="13" style="padding:0;background:var(--bg)"></td></tr>';
-    }).join('');
+    }).join('')+linhasZ;
   };
   window.dashOrdenar=function(campo){
     var o=_dash.ordem||{campo:'receita',dir:-1};
@@ -15052,6 +15095,14 @@ i.afl-b-parcial{ border:1px dashed var(--brand); background:repeating-linear-gra
 .cev-dias button.on{ background:var(--brand); border-color:var(--brand); color:#fff; font-weight:600; }
 .cev-data-rot{ font-size:13px; color:var(--slate-600); margin:0 0 12px; }
 .cev-data-rot b{ color:var(--slate-900); font-weight:600; }
+</style>
+<style id="dvar-css">
+.dash-var{ font-size:11px; line-height:1.2; margin-top:3px; white-space:nowrap; font-family:var(--mono); }
+.dash-var span{ font-size:11px !important; }
+.dash-novo{ color:var(--blue-600); font-family:var(--font); font-weight:600; }
+.dash-zerou{ font-family:var(--font); font-size:10px; font-weight:600; color:var(--coral-500); background:rgba(239,68,68,.12); padding:1px 6px; border-radius:8px; margin-left:4px; }
+.dash-zerado td{ opacity:.78; }
+.dash-zerado .dash-var{ color:var(--slate-400); }
 </style>
 <style id="cup-css">
 
