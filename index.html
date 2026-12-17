@@ -1296,6 +1296,10 @@ td[contenteditable]:focus::after { display:none; }
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 11l18-8v18L3 13z"/><path d="M11.6 16.8a3 3 0 11-5.8-1.6"/></svg>
         Ads
       <span class="nav-led" data-led="ads"></span></button>
+      <button class="nav-item" data-nav-key="promo" data-nav-label="Promoções" onclick="goPromo()">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20.59 13.41l-7.17 7.17a2 2 0 01-2.83 0L2 12V2h10l8.59 8.59a2 2 0 010 2.82z"/><line x1="7" y1="7" x2="7.01" y2="7"/></svg>
+        Promoções
+      <span class="nav-led" data-led="promo"></span></button>
       <button class="nav-item" data-nav-key="performance" data-nav-label="Catalogo" onclick="goOperacao()">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/></svg>
         Catálogo
@@ -1453,6 +1457,48 @@ td[contenteditable]:focus::after { display:none; }
       <div id="ads-tabela"></div>
     </div>
 
+    <!-- PROMOÇÕES — aba principal (17/12/2026): Ofertas, Gerente, Cupons e Afiliados (os três últimos saíram do Catálogo). -->
+    <div class="page" id="page-promo">
+      <div class="pg-head">
+        <div>
+          <div class="page-title">Promoções</div>
+          <div class="page-subtitle">Ofertas e rebate, pré-acordos do gerente, cupons e afiliados</div>
+        </div>
+      </div>
+      <div class="hub-secondary-nav" id="promo-tabs">
+        <button class="hub-secondary-btn active" id="pr-tab-ofertas" onclick="prGoTab('ofertas',this)">Ofertas</button>
+        <button class="hub-secondary-btn" id="pr-tab-gerente" onclick="prGoTab('gerente',this)">Gerente</button>
+        <button class="hub-secondary-btn" id="pr-tab-cupons" onclick="prGoTab('cupons',this)">Cupons</button>
+        <button class="hub-secondary-btn" id="pr-tab-afiliados" onclick="prGoTab('afiliados',this)">Afiliados</button>
+      </div>
+      <!-- GERENTE — pré-acordos do gerente de contas (ml_gerente_agg). 17/12. -->
+      <div id="op-section-gerente" style="display:none">
+        <div id="ger-corpo"></div>
+      </div>
+      <!-- CUPONS v3 — mês (ml_cupons_agg), campanhas (ml_promocoes + fotos), seguidores (ml_seguidores_dia). 01/12. -->
+      <div id="op-section-cupons" style="display:none">
+        <div class="page-subtitle" style="margin-top:0">Quanto os cupons custaram e trouxeram em cada mês, o que cada campanha gastou, seus seguidores e que marca está sem campanha de carrinho ou de seguidores.</div>
+        <div id="cup-corpo"></div>
+        <div id="cup-marcas"></div>
+        <div id="cup-semanas"></div>
+        <div id="cup-sku-cab"></div>
+        <div id="cup-tabela"></div>
+        <div id="cup-rodape"></div>
+      </div>
+      <!-- AFILIADOS — ml_afiliados (função ml-afiliados, 1x por dia: tarifa de venda com afiliados da fatura). 02/12. -->
+      <div id="op-section-afiliados" style="display:none">
+        <div class="page-subtitle" style="margin-top:0">Vendas que vieram de afiliados e quanto você pagou de tarifa por elas, por mês, marca e SKU. O Mercado Livre só cobra (e só mostra) a venda via afiliado cerca de 60 dias depois.</div>
+        <div id="afl-corpo"></div>
+      </div>
+      <!-- PROMOÇÕES — ml_promo_ofertas (função ml-promo-itens, de hora em hora). 14/10. -->
+      <div id="op-section-promocoes" style="display:none">
+        <div class="page-subtitle" style="margin-top:0">Em que promoção cada anúncio está, quanto o Mercado Livre banca de rebate em cada venda e quais ofertas com rebate valem a pena comparadas com a que está ativa.</div>
+        <div id="prm-corpo"></div>
+        <div id="prm-tabela"></div>
+        <div id="prm-rodape"></div>
+      </div>
+    </div><!-- /page-promo -->
+
     <!-- OPERACAO hub (Vendas + Produtos) -->
     <div class="page" id="page-performance">
       <div class="pg-head">
@@ -1466,9 +1512,6 @@ td[contenteditable]:focus::after { display:none; }
         <button class="hub-secondary-btn active" id="op-tab-produtos" onclick="opGoTab('produtos',this)">Produtos</button>
         <button class="hub-secondary-btn" id="op-tab-experiencia" onclick="opGoTab('experiencia',this)">Experiência</button>
         <button class="hub-secondary-btn" id="op-tab-estoque" onclick="opGoTab('estoque',this)">Estoque</button>
-        <button class="hub-secondary-btn" id="op-tab-cupons" onclick="opGoTab('cupons',this)">Cupons</button>
-        <button class="hub-secondary-btn" id="op-tab-promocoes" onclick="opGoTab('promocoes',this)">Promoções</button>
-        <button class="hub-secondary-btn" id="op-tab-afiliados" onclick="opGoTab('afiliados',this)">Afiliados</button>
         <button class="hub-secondary-btn" id="op-tab-marcas" onclick="opGoTab('marcas',this)">Marcas</button>
         <button class="hub-secondary-btn" id="op-tab-lancamentos" onclick="opGoTab('lancamentos',this)">Lançamentos</button>
       </div>
@@ -1493,28 +1536,6 @@ td[contenteditable]:focus::after { display:none; }
       </div>
 
       <!-- LANÇAMENTOS — espelho do quadro Cronograma Comercial do Trello (28/09). -->
-      <!-- CUPONS v3 — mês (ml_cupons_agg), campanhas (ml_promocoes + fotos), seguidores (ml_seguidores_dia). 01/12. -->
-      <div id="op-section-cupons" style="display:none">
-        <div class="page-subtitle" style="margin-top:0">Quanto os cupons custaram e trouxeram em cada mês, o que cada campanha gastou, seus seguidores e que marca está sem campanha de carrinho ou de seguidores.</div>
-        <div id="cup-corpo"></div>
-        <div id="cup-marcas"></div>
-        <div id="cup-semanas"></div>
-        <div id="cup-sku-cab"></div>
-        <div id="cup-tabela"></div>
-        <div id="cup-rodape"></div>
-      </div>
-      <!-- AFILIADOS — ml_afiliados (função ml-afiliados, 1x por dia: tarifa de venda com afiliados da fatura). 02/12. -->
-      <div id="op-section-afiliados" style="display:none">
-        <div class="page-subtitle" style="margin-top:0">Vendas que vieram de afiliados e quanto você pagou de tarifa por elas, por mês, marca e SKU. O Mercado Livre só cobra (e só mostra) a venda via afiliado cerca de 60 dias depois.</div>
-        <div id="afl-corpo"></div>
-      </div>
-      <!-- PROMOÇÕES — ml_promo_ofertas (função ml-promo-itens, de hora em hora). 14/10. -->
-      <div id="op-section-promocoes" style="display:none">
-        <div class="page-subtitle" style="margin-top:0">Em que promoção cada anúncio está, quanto o Mercado Livre banca de rebate em cada venda e quais ofertas com rebate valem a pena comparadas com a que está ativa.</div>
-        <div id="prm-corpo"></div>
-        <div id="prm-tabela"></div>
-        <div id="prm-rodape"></div>
-      </div>
       <div id="op-section-lancamentos" style="display:none">
         <div class="page-subtitle" style="margin-top:0">Produtos novos no Cronograma Comercial do Trello: em que etapa cada um está e há quanto tempo. Você recebe um aviso no celular quando um produto muda de etapa.</div>
         <div id="lanc-corpo"></div>
@@ -2432,6 +2453,10 @@ function goOperacao(){
    aba passou a se chamar Catálogo. */
 function opGoTab(tab,btn){
   if(tab==='vendas') tab='produtos';
+  if(tab==='promocoes'||tab==='cupons'||tab==='afiliados') return goPromo(tab==='promocoes'?'ofertas':tab);
+  if(!btn) btn=document.getElementById('op-tab-'+tab);
+  var pgCat=document.getElementById('page-performance');
+  if(pgCat && !pgCat.classList.contains('active')){ go('performance',null); var nvCat=document.querySelector('[data-nav-key="performance"]'); if(nvCat) nvCat.classList.add('active'); }
   _hubTab.operacao=tab;
   document.querySelectorAll('#operacao-tabs .hub-secondary-btn').forEach(function(b){b.classList.remove('active');});
   if(btn) btn.classList.add('active');
@@ -2502,6 +2527,29 @@ function opGoTab(tab,btn){
       renderProdutos();
     }
   }
+}
+
+// == Promoções (aba principal desde 17/12/2026) ==
+var _prSec={ofertas:'op-section-promocoes', gerente:'op-section-gerente', cupons:'op-section-cupons', afiliados:'op-section-afiliados'};
+function goPromo(tab){
+  go('promo',null);
+  var navEl=document.querySelector('[data-nav-key="promo"]');
+  if(navEl) navEl.classList.add('active');
+  tab=tab||_hubTab.promo||'ofertas';
+  prGoTab(tab, document.getElementById('pr-tab-'+tab));
+}
+function prGoTab(tab,btn){
+  if(!_prSec[tab]) tab='ofertas';
+  _hubTab.promo=tab;
+  document.querySelectorAll('#promo-tabs .hub-secondary-btn').forEach(function(b){ b.classList.remove('active'); });
+  if(!btn) btn=document.getElementById('pr-tab-'+tab);
+  if(btn) btn.classList.add('active');
+  if(btn && innerWidth<=768 && btn.parentNode){ var pn=btn.parentNode; pn.scrollLeft=Math.max(0, btn.offsetLeft-pn.clientWidth/2+btn.offsetWidth/2); }
+  Object.keys(_prSec).forEach(function(k){ var el=document.getElementById(_prSec[k]); if(el) el.style.display = k===tab ? '' : 'none'; });
+  if(tab==='ofertas' && typeof prmCarregar==='function') prmCarregar();
+  if(tab==='gerente' && typeof gerCarregar==='function') gerCarregar();
+  if(tab==='cupons' && typeof cupCarregar==='function') cupCarregar();
+  if(tab==='afiliados' && typeof aflCarregar==='function') aflCarregar();
 }
 
 // == Agenda hub ==
@@ -15104,6 +15152,253 @@ i.afl-b-parcial{ border:1px dashed var(--brand); background:repeating-linear-gra
 .dash-zerado td{ opacity:.78; }
 .dash-zerado .dash-var{ color:var(--slate-400); }
 </style>
+<script>
+/* ═══════════════════════════════════════════════════════════════════════════
+   GERENTE — Promoções → Gerente (17/12/2026). SÓ LEITURA.
+
+   O gerente de contas do Mercado Livre (desde nov/2026) negocia "pré-acordos":
+   promoções do tipo PRE_NEGOTIATED, com rebate do ML combinado por anúncio.
+   Cada pedido traz o código da oferta que deu o desconto (OFFER-…); a função
+   ml_gerente_agg liga pedido → oferta → acordo no banco e devolve:
+     · vendas: por acordo × SKU × dia (pedidos pagos, unidades, receita, rebate
+       do ML = total do desconto − parte do seller, cancelados à parte);
+     · base: TODAS as vendas dos SKUs que entraram em algum acordo (qualquer
+       promoção), para o antes × depois;
+     · ofertas: os convites/participações PRE_NEGOTIATED (ml_promo_ofertas).
+   Antes × depois: para cada SKU, N dias desde a entrada no acordo (máx. 30,
+   até ontem) contra os N dias imediatamente anteriores. Mesmo recorte para
+   todos os SKUs somados. Datas fortes (Black Friday, Natal) caem de um lado só
+   e distorcem — a tela avisa quando a janela pega uma delas.
+   Nada daqui altera M.C. ou MPA.
+   ═══════════════════════════════════════════════════════════════════════════ */
+(function GerenteModule(){
+  var CONTA='Logbox', DIA=86400000, BRT=3*3600000, MAX_DIAS=30, DE='2026-10-01';
+  var DATAS_FORTES=[['2026-11-26','2026-11-30','Black Friday'],['2026-12-11','2026-12-12','12.12'],['2026-12-18','2026-12-24','Natal']];
+  var _g={ dados:null, carregando:false, erro:null };
+
+  function esc(t){ return String(t==null?'':t).replace(/[&<>"']/g,function(c){ return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]; }); }
+  function fR(v){ return (v===null||v===undefined||!isFinite(v)) ? '—' : 'R$ '+Number(v).toLocaleString('pt-BR',{minimumFractionDigits:2,maximumFractionDigits:2}); }
+  function fR0(v){ return (v===null||v===undefined||!isFinite(v)) ? '—' : 'R$ '+Math.round(v).toLocaleString('pt-BR'); }
+  function fRk(v){ if(v===null||v===undefined||!isFinite(v)) return '—'; var a=Math.abs(v);
+    return a>=1e6 ? 'R$ '+(v/1e6).toFixed(2).replace('.',',')+' mi' : a>=1e4 ? 'R$ '+(v/1e3).toFixed(1).replace('.',',')+' mil' : fR0(v); }
+  function fN(v){ return (Number(v)||0).toLocaleString('pt-BR'); }
+  function fN1(v){ return (v===null||!isFinite(v)) ? '—' : Number(v).toLocaleString('pt-BR',{minimumFractionDigits:1,maximumFractionDigits:1}); }
+  function fP(v,c){ return (v===null||v===undefined||!isFinite(v)) ? '—' : (v*100).toFixed(c===undefined?1:c).replace('.',',')+'%'; }
+  function dataBR(iso){ return iso ? String(iso).slice(8,10)+'/'+String(iso).slice(5,7) : '—'; }
+  function diaBRT(ts){ var t=new Date(ts).getTime(); return isFinite(t) ? new Date(t-BRT).toISOString().slice(0,10) : null; }
+  function somaDia(iso,n){ return new Date(Date.parse(iso+'T12:00:00Z')+n*DIA).toISOString().slice(0,10); }
+  function diasEntre(a,b){ return Math.round((Date.parse(b+'T12:00:00Z')-Date.parse(a+'T12:00:00Z'))/DIA); }
+  function num(v){ v=Number(v); return isFinite(v)?v:0; }
+  function vazio(){ return {pedidos:0,unidades:0,receita:0,rebate:0,cancelados:0}; }
+  function soma(o,r){ o.pedidos+=num(r.pedidos); o.unidades+=num(r.unidades); o.receita+=num(r.receita); o.rebate+=num(r.rebate); o.cancelados+=num(r.cancelados); return o; }
+  function variacao(a,b){ return (a===null||b===null||!isFinite(a)||!isFinite(b)||b===0) ? null : a/b-1; }
+  function seta(d, pp){
+    if(d===null||!isFinite(d)) return '<span class="ger-neutro">—</span>';
+    var z = pp ? Math.abs(d)<0.0005 : Math.abs(d)<0.0005;
+    if(z) return '<span class="ger-neutro">= 0</span>';
+    var txt = pp ? (Math.abs(d)*100).toFixed(2).replace('.',',')+' p.p.' : fP(Math.abs(d),1);
+    return '<span class="'+(d>0?'ger-bom':'ger-ruim')+'">'+(d>0?'▲':'▼')+' '+txt+'</span>';
+  }
+  function tile(rot,val,sub,cls){ return '<div class="cup2-kpi '+(cls||'')+'"><span class="cup2-kpi-l">'+rot+'</span><b>'+val+'</b><span class="cup2-kpi-d">'+(sub||'')+'</span></div>'; }
+
+  async function lerRpc(){
+    var r=await sb.rpc('ml_gerente_agg',{p_conta:CONTA, p_de:DE});
+    if(r.error) throw new Error(r.error.message||String(r.error));
+    var d=r.data; if(typeof d==='string'){ try{ d=JSON.parse(d); }catch(e){} }
+    return d||{};
+  }
+  async function lerTitulos(){
+    try{
+      var r=await sbTodas(function(a,b){ return sbP('ml_anuncios_atual','item_id,sku,titulo').eq('conta',CONTA).order('item_id',{ascending:true}).range(a,b); }, 'gerente/anuncios');
+      var t={}; (r.data||[]).forEach(function(x){ var k=x.sku||('item:'+x.item_id); if(!t[k]&&x.titulo) t[k]=x.titulo; }); return t;
+    }catch(e){ return {}; }
+  }
+
+  function montar(d, titulos, agora){
+    var hoje=diaBRT(agora), ontem=somaDia(hoje,-1);
+    var V=d.vendas||[], B=d.base||[], O=d.ofertas||[];
+    // ── acordos e entrada de cada SKU ──
+    var acordos={}, entrada={}, ativoSku={};
+    O.forEach(function(o){
+      var k=o.chave||o.nome, a=acordos[k]||(acordos[k]={chave:k, nome:o.nome||k, desde:null, itens:{}, aceitos:{}, ativos:{}, pendentes:[], tot:vazio(), skus:{}});
+      var dv=diaBRT(o.primeiro_visto_em);
+      if(dv && (!a.desde||dv<a.desde)) a.desde=dv;
+      a.itens[o.item_id]=1;
+      var aceito = o.status==='started' || o.aceita===true || o.aceita==='true';
+      var ativo  = o.ativo===true || o.ativo==='true';
+      if(aceito){ a.aceitos[o.item_id]=1; if(o.sku && dv && (!entrada[o.sku]||dv<entrada[o.sku])) entrada[o.sku]=dv; }
+      if(aceito && ativo){ a.ativos[o.item_id]=1; if(o.sku) ativoSku[o.sku]=1; }
+      if(o.status==='candidate' && ativo) a.pendentes.push(o);
+    });
+    // ── vendas nos acordos ──
+    var tot=vazio(), porSku={}, porDia={};
+    V.forEach(function(r){
+      soma(tot,r);
+      var a=acordos[r.chave||r.nome]||(acordos[r.chave||r.nome]={chave:r.chave||r.nome, nome:r.nome, desde:null, itens:{}, aceitos:{}, ativos:{}, pendentes:[], tot:vazio(), skus:{}});
+      soma(a.tot,r); a.skus[r.sku]=1;
+      var s=porSku[r.sku]||(porSku[r.sku]=Object.assign({sku:r.sku, acordos:{}, ult:null}, vazio()));
+      soma(s,r); s.acordos[a.nome]=1; if(!s.ult||r.data>s.ult) s.ult=r.data;
+      var dd=porDia[r.data]||(porDia[r.data]=vazio()); soma(dd,r);
+    });
+    // ── antes × depois ──
+    var baseSku={};
+    B.forEach(function(r){ (baseSku[r.sku]=baseSku[r.sku]||{})[r.data]=r; });
+    var comp=[], ant=vazio(), dep=vazio(), diasAnt=0, diasDep=0, fortes={}, dia={recA:0,recD:0,uniA:0,uniD:0};
+    Object.keys(entrada).sort().forEach(function(sku){
+      var e=entrada[sku]; if(e>ontem) return;
+      var n=Math.min(MAX_DIAS, diasEntre(e,ontem)+1); if(n<3) return;
+      var a=vazio(), p=vazio(), m=baseSku[sku]||{};
+      for(var i=0;i<n;i++){ var di=somaDia(e,i), da=somaDia(e,-n+i); if(m[di]) soma(p,m[di]); if(m[da]) soma(a,m[da]); }
+      DATAS_FORTES.forEach(function(f){ var ini=somaDia(e,-n), fim=somaDia(e,n-1); if(f[1]>=ini && f[0]<=fim){ var lado=(f[1]<e)?'antes':(f[0]>=e)?'depois':'os dois lados'; fortes[f[2]]=lado; } });
+      comp.push({sku:sku, entrada:e, n:n, antes:a, depois:p, titulo:titulos[sku]||''});
+      soma(ant,a); soma(dep,p); diasAnt+=n; diasDep+=n;
+      dia.recA+=a.receita/n; dia.recD+=p.receita/n; dia.uniA+=a.unidades/n; dia.uniD+=p.unidades/n;
+    });
+    function kpis(o,n){ return { recDia:n?o.receita/n:null, uniDia:n?o.unidades/n:null, rebPct:o.receita>0?o.rebate/o.receita:null, preco:o.unidades>0?o.receita/o.unidades:null }; }
+    comp.forEach(function(c){ c.ka=kpis(c.antes,c.n); c.kd=kpis(c.depois,c.n); });
+    var KA=kpis(ant,1), KD=kpis(dep,1);
+    // Rebate a mais: o que a mudança do % de rebate rendeu sobre o que foi vendido depois.
+    var extra = (KA.rebPct!==null && KD.rebPct!==null) ? dep.receita*(KD.rebPct-KA.rebPct) : null;
+    var nItensAceitos=0, nAtivos=0, pend=[];
+    Object.keys(acordos).forEach(function(k){ var a=acordos[k]; a.nAceitos=Object.keys(a.aceitos).length; a.nAtivos=Object.keys(a.ativos).length; nItensAceitos+=a.nAceitos; nAtivos+=a.nAtivos; pend=pend.concat(a.pendentes); });
+    var L=Object.keys(acordos).map(function(k){ return acordos[k]; }).sort(function(a,b){ return String(b.desde||'').localeCompare(String(a.desde||'')); });
+    var S=Object.keys(porSku).map(function(k){ var s=porSku[k]; s.titulo=titulos[k]||''; s.entrada=entrada[k]||null; s.ativo=!!ativoSku[k]; s.pct=s.receita>0?s.rebate/s.receita:null; return s; })
+      .sort(function(a,b){ return b.receita-a.receita; });
+    return { tot:tot, acordos:L, skus:S, comp:comp, ant:ant, dep:dep, KA:KA, KD:KD, diasComp:comp.length?Math.round(diasDep/comp.length):0,
+             extra:extra, fortes:fortes, dia:dia, pend:pend, nAtivos:nAtivos, nAceitos:nItensAceitos, porDia:porDia, lido:d.lido_em||null, ontem:ontem,
+             primeiro: L.reduce(function(m,a){ return a.desde&&(!m||a.desde<m)?a.desde:m; }, null) };
+  }
+
+  function pintarKpis(c){
+    var t=c.tot;
+    return '<div class="cup2-kpis ger-kpis">'
+      +tile('Vendido nos pré-acordos', fRk(t.receita), fN(t.pedidos)+' pedidos pagos · '+fN(t.unidades)+' un.', 'ger-kpi-azul')
+      +tile('Rebate pago pelo ML', fR0(t.rebate), fP(t.receita>0?t.rebate/t.receita:null)+' do valor vendido', 'cup2-kpi-verde')
+      +tile('Rebate a mais vs antes', c.extra===null?'—':fR0(c.extra), c.extra===null?'sem base para comparar':'rebate de '+fP(c.KA.rebPct,2)+' → '+fP(c.KD.rebPct,2)+' nos mesmos SKUs', c.extra!==null&&c.extra>=0?'cup2-kpi-verde':'')
+      +tile('Anúncios nos acordos', fN(c.nAtivos)+' <small>ativos</small>', fN(c.nAceitos)+' participações aceitas em '+c.acordos.length+' acordo'+(c.acordos.length===1?'':'s'))
+      +tile('Cancelados', fN(t.cancelados), 'pedidos cancelados, fora da conta')
+      +'</div>';
+  }
+  function pintarAcordos(c){
+    if(!c.acordos.length) return '<div class="cup-vazio">Nenhum pré-acordo encontrado.</div>';
+    return '<div class="table-wrap ger-tab"><table><thead class="hub-thead"><tr><th>Acordo</th><th>Desde</th><th>Anúncios</th><th>Pedidos</th><th>Vendido</th><th>Rebate do ML</th><th>Rebate %</th></tr></thead><tbody class="hub-tbody">'
+      +c.acordos.map(function(a){ var t=a.tot;
+        return '<tr><td style="max-width:280px"><div style="font-weight:600;color:var(--slate-900)">'+esc(a.nome)+'</div><div class="ger-sub">'+esc(a.chave)+'</div></td>'
+          +'<td data-rot="Desde">'+dataBR(a.desde)+'</td>'
+          +'<td data-rot="Anúncios">'+fN(a.nAceitos)+(a.nAtivos===a.nAceitos&&a.nAtivos?' <small class="ger-ativo">todos ativos</small>':a.nAtivos?' <small class="ger-ativo">'+a.nAtivos+' ativo'+(a.nAtivos>1?'s':'')+'</small>':' <small class="ger-sub">encerrado</small>')+'</td>'
+          +'<td data-rot="Pedidos">'+fN(t.pedidos)+'</td><td data-rot="Vendido">'+fR(t.receita)+'</td>'
+          +'<td data-rot="Rebate do ML" class="ger-verde">'+fR(t.rebate)+'</td><td data-rot="Rebate %">'+fP(t.receita>0?t.rebate/t.receita:null)+'</td></tr>'; }).join('')
+      +'</tbody></table></div>';
+  }
+  function pintarComp(c){
+    if(!c.comp.length) return '<div class="cup-vazio">Ainda não há dias suficientes depois da entrada no acordo para comparar.</div>';
+    var A=c.KA, D=c.KD, n=c.diasComp;
+    var linhas=[
+      ['Vendas por dia', fR0(c.dia.recA), fR0(c.dia.recD), seta(variacao(c.dia.recD,c.dia.recA))],
+      ['Unidades por dia', fN1(c.dia.uniA), fN1(c.dia.uniD), seta(variacao(c.dia.uniD,c.dia.uniA))],
+      ['Rebate do ML sobre a venda', fP(A.rebPct,2), fP(D.rebPct,2), seta(A.rebPct!==null&&D.rebPct!==null?D.rebPct-A.rebPct:null,true)],
+      ['Rebate do ML em R$', fR0(c.ant.rebate), fR0(c.dep.rebate), seta(variacao(c.dep.rebate,c.ant.rebate))],
+      ['Preço médio', fR(A.preco), fR(D.preco), seta(variacao(D.preco,A.preco))]
+    ];
+    var avisos=Object.keys(c.fortes).map(function(k){ return '<b>'+esc(k)+'</b> ('+c.fortes[k]+')'; });
+    var h='<div class="table-wrap ger-tab ger-comp"><table><thead class="hub-thead"><tr><th>Mesmos '+c.comp.length+' SKUs</th><th>Antes do acordo</th><th>Depois do acordo</th><th>Variação</th></tr></thead><tbody class="hub-tbody">'
+      +linhas.map(function(l){ return '<tr><td style="font-weight:600;color:var(--slate-900)">'+l[0]+'</td><td data-rot="Antes">'+l[1]+'</td><td data-rot="Depois">'+l[2]+'</td><td data-rot="Variação">'+l[3]+'</td></tr>'; }).join('')
+      +'</tbody></table></div>'
+      +'<p class="cup2-nota">Cada SKU é comparado em janelas do mesmo tamanho: os dias desde que entrou no acordo (até ontem, no máximo '+MAX_DIAS+') contra os dias logo antes. Conta todas as vendas do SKU, em qualquer promoção. Vendas e unidades por dia somam os SKUs; em média, '+n+' dias de cada lado.'
+      +(avisos.length?' <span class="ger-aviso">Atenção: a comparação pega '+avisos.join(', ')+'. Datas fortes de um lado só puxam o resultado.</span>':'')+'</p>';
+    h+='<details class="ger-det"><summary>Ver por SKU ('+c.comp.length+')</summary>'
+      +'<div class="table-wrap ger-tab"><table><thead class="hub-thead"><tr><th>Produto</th><th>Entrou</th><th>Dias</th><th>Vendas/dia antes</th><th>Vendas/dia depois</th><th>Var.</th><th>Rebate % antes → depois</th><th>Preço médio</th></tr></thead><tbody class="hub-tbody">'
+      +c.comp.slice().sort(function(a,b){ return b.depois.receita-a.depois.receita; }).map(function(x){
+        return '<tr><td style="max-width:240px">'+skuCel(x.sku,x.titulo)+'</td><td data-rot="Entrou">'+dataBR(x.entrada)+'</td><td data-rot="Dias">'+x.n+'</td>'
+          +'<td data-rot="Vendas/dia antes">'+fR0(x.ka.recDia)+'</td><td data-rot="Vendas/dia depois">'+fR0(x.kd.recDia)+'</td>'
+          +'<td data-rot="Var.">'+seta(variacao(x.depois.receita,x.antes.receita))+'</td>'
+          +'<td data-rot="Rebate %">'+fP(x.ka.rebPct,1)+' → '+fP(x.kd.rebPct,1)+'</td>'
+          +'<td data-rot="Preço médio">'+fR(x.kd.preco)+' '+seta(variacao(x.kd.preco,x.ka.preco))+'</td></tr>'; }).join('')
+      +'</tbody></table></div></details>';
+    return h;
+  }
+  function skuCel(sku,tit){
+    return '<div style="font-family:var(--mono);font-size:12.5px;color:var(--slate-900);font-weight:600">'+esc(sku)+'</div>'
+      +(tit?'<div class="ger-sub" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">'+esc(tit)+'</div>':'');
+  }
+  function pintarSkus(c){
+    if(!c.skus.length) return '<div class="cup-vazio">Nenhuma venda nos pré-acordos ainda.</div>';
+    return '<div class="table-wrap ger-tab"><table><thead class="hub-thead"><tr><th>Produto</th><th>No acordo desde</th><th>Pedidos</th><th>Unid.</th><th>Vendido</th><th>Rebate do ML</th><th>Rebate %</th><th>Situação</th></tr></thead><tbody class="hub-tbody">'
+      +c.skus.map(function(s){
+        return '<tr data-sku="'+esc(s.sku)+'"><td style="max-width:260px">'+skuCel(s.sku,s.titulo)+'</td>'
+          +'<td data-rot="No acordo desde">'+dataBR(s.entrada)+'</td><td data-rot="Pedidos">'+fN(s.pedidos)+'</td><td data-rot="Unid.">'+fN(s.unidades)+'</td>'
+          +'<td data-rot="Vendido">'+fR(s.receita)+'</td><td data-rot="Rebate do ML" class="ger-verde">'+fR(s.rebate)+'</td><td data-rot="Rebate %">'+fP(s.pct)+'</td>'
+          +'<td data-rot="Situação">'+(s.ativo?'<span class="ger-ativo">ativo</span>':'<span class="ger-sub">fora do acordo · última venda '+dataBR(s.ult)+'</span>')+'</td></tr>'; }).join('')
+      +'</tbody></table></div>';
+  }
+  function pintarPendentes(c){
+    if(!c.pend.length) return '<div class="cup-vazio ger-ok">Nenhum convite de pré-acordo esperando resposta. Todos os anúncios convidados já foram aceitos.</div>';
+    return '<div class="table-wrap ger-tab"><table><thead class="hub-thead"><tr><th>Produto</th><th>Acordo</th><th>Preço no acordo</th><th>Preço cheio</th><th>Rebate do ML</th><th>Convidado em</th></tr></thead><tbody class="hub-tbody">'
+      +c.pend.map(function(o){
+        return '<tr><td style="max-width:240px">'+skuCel(o.sku||o.item_id,'')+'<div class="ger-sub">'+esc(o.item_id)+'</div></td><td data-rot="Acordo">'+esc(o.nome)+'</td>'
+          +'<td data-rot="Preço no acordo">'+fR(num(o.preco))+'</td><td data-rot="Preço cheio">'+fR(num(o.preco_original))+'</td>'
+          +'<td data-rot="Rebate do ML" class="ger-verde">'+fR(num(o.rebate_rs))+' <small class="ger-sub">('+fN1(num(o.meli_pct))+'%)</small></td>'
+          +'<td data-rot="Convidado em">'+dataBR(diaBRT(o.primeiro_visto_em))+'</td></tr>'; }).join('')
+      +'</tbody></table></div><p class="cup2-nota">Para aceitar, entre na central de promoções do Mercado Livre. A aba Ofertas mostra se a M.C. cai com o preço do acordo.</p>';
+  }
+  function pintar(){
+    var el=document.getElementById('ger-corpo'); if(!el) return;
+    if(_g.erro){ el.innerHTML='<p class="fin-note">Não consegui ler os pré-acordos: '+esc(_g.erro)+'</p>'; return; }
+    var c=_g.dados; if(!c) return;
+    var lido=c.lido?new Date(c.lido).toLocaleString('pt-BR',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'}):'';
+    el.innerHTML='<div class="perf-vg-controls cup2-topo"><div class="ger-intro">Promoções negociadas pelo gerente de contas do Mercado Livre (pré-acordos)'+(c.primeiro?', desde '+dataBR(c.primeiro):'')+'.</div>'
+        +'<div class="cup2-acoes">'+(lido?'<span class="cup-selo" title="Vendas vêm do detalhe de descontos de cada pedido">lido '+lido+'</span>':'')
+        +'<button class="perf-select" style="cursor:pointer" onclick="gerCarregar(true)">↻ Atualizar</button></div></div>'
+      +pintarKpis(c)
+      +'<div class="sec-title cup2-sec">Por acordo</div>'+pintarAcordos(c)
+      +'<div class="sec-title cup2-sec">Antes × depois do acordo</div>'+pintarComp(c)
+      +'<div class="sec-title cup2-sec">Por SKU</div>'+pintarSkus(c)
+      +'<div class="sec-title cup2-sec">Convites pendentes</div>'+pintarPendentes(c)
+      +'<p class="fin-note" style="margin-top:12px">Cada venda é ligada ao acordo pelo código da oferta que vem no pedido. <strong>Rebate do ML</strong> é a parte do desconto que o Mercado Livre banca (desconto total menos a sua parte). '
+      +'<strong>Rebate a mais vs antes</strong> é o valor vendido depois do acordo vezes a diferença do % de rebate desses SKUs antes e depois: o quanto o acordo melhorou o rebate que você já recebia de outras promoções. Pedidos cancelados ficam fora.</p>';
+  }
+  window.gerCarregar=async function(forcar){
+    var el=document.getElementById('ger-corpo'); if(!el||_g.carregando) return;
+    if(_g.dados && !forcar){ pintar(); return; }
+    _g.carregando=true; _g.erro=null;
+    if(!_g.dados) el.innerHTML='<div class="fin-loading"><div class="fin-spinner"></div> Lendo os pré-acordos do gerente…</div>';
+    try{
+      var r=await Promise.all([lerRpc(), lerTitulos()]);
+      _g.dados=montar(r[0], r[1], new Date());
+    }catch(e){ console.error('[Gerente]', e); _g.erro=e&&e.message||String(e); }
+    _g.carregando=false; pintar();
+  };
+  window._ger={ montar:montar, estado:_g };
+})();
+</script>
+<style id="ger-css">
+/* ═══ Promoções → Gerente (17/12/2026) — reaproveita cup2-* da aba Cupons ═══ */
+#op-section-gerente{ max-width:100%; overflow-x:clip; }
+#op-section-gerente, #op-section-gerente *{ min-width:0; }
+.ger-kpis{ grid-template-columns:repeat(5,minmax(0,1fr)); }
+.ger-kpi-azul > b{ color:var(--brand-ink); }
+.cup2-kpi > b small{ font-size:12px; font-weight:500; color:var(--slate-400); }
+.ger-intro{ font-size:13px; color:var(--slate-600); }
+.ger-sub{ font-size:11px; color:var(--slate-400); }
+.ger-ativo{ font-size:11px; font-weight:600; color:var(--green-600); }
+.ger-verde{ color:var(--green-600) !important; font-weight:600; }
+.ger-bom{ color:var(--green-600); font-weight:600; white-space:nowrap; }
+.ger-ruim{ color:var(--coral-500); font-weight:600; white-space:nowrap; }
+.ger-neutro{ color:var(--slate-400); }
+.ger-aviso{ color:var(--amber-600); }
+.ger-aviso b{ color:var(--amber-600); }
+.ger-ok{ color:var(--green-600) !important; }
+.ger-tab td{ font-size:12.5px; }
+@media (min-width:769px){ .ger-tab td:not(:first-child), .ger-tab th{ white-space:nowrap; } }
+.ger-tab tbody tr:hover td{ background:var(--slate-50); }
+.ger-comp{ max-width:760px; }
+.ger-det{ margin-top:10px; }
+.ger-det > summary{ cursor:pointer; font-size:12.5px; color:var(--brand-ink); font-weight:500; margin-bottom:8px; }
+/* Aba principal Promoções */
+#promo-tabs{ margin-bottom:14px; }
+@media (max-width:1180px){ .ger-kpis{ grid-template-columns:repeat(3,minmax(0,1fr)); } }
+@media (max-width:768px){ .ger-kpis{ grid-template-columns:repeat(2,minmax(0,1fr)); } }
+</style>
 <style id="cup-css">
 
 .cup-periodo{ display:flex; justify-content:space-between; align-items:center; gap:10px; flex-wrap:wrap; margin:26px 0 4px; }
@@ -17638,7 +17933,7 @@ body.mb-apresenta .mb-filtros:hover{ opacity:1; }
   function lastStyle(){ var st=document.getElementById('ol26'); if(st) document.body.appendChild(st); var ds=document.getElementById('ds'); if(ds) document.body.appendChild(ds); }
   setTimeout(lastStyle,0); addEventListener('load',lastStyle); setTimeout(lastStyle,2500);
 
-  var ABAS=[['home','Dashboard'],['ads','Ads'],['led','Led'],['agenda','Agenda']];
+  var ABAS=[['home','Dashboard'],['ads','Ads'],['promo','Promoções'],['agenda','Agenda']];
   function navEl(k){ return document.querySelector('.nav-item[data-nav-key="'+k+'"]'); }
 
   function montar(){
@@ -17759,7 +18054,7 @@ body.mb-apresenta .mb-filtros:hover{ opacity:1; }
   'use strict';
 
   // Containers cujas tabelas viram lista no celular.
-  var ALVOS = ['dash-produtos','ads-tabela','est-tabela','dre-tabela','cup-tabela','cup-semanas','cup-marcas','cup-corpo','afl-corpo','prm-tabela','estf-tabela',
+  var ALVOS = ['dash-produtos','ads-tabela','est-tabela','dre-tabela','cup-tabela','cup-semanas','cup-marcas','cup-corpo','afl-corpo','ger-corpo','prm-tabela','estf-tabela',
                'mrc-corpo','exp-ofensoras','exp-categorias'];
 
   // Rótulos do cabeçalho, com colspan expandido: a coluna 3 tem que casar com
