@@ -1337,7 +1337,7 @@ td[contenteditable]:focus::after { display:none; }
           <div class="page-subtitle" id="home-subtitle">Resumo da operação</div>
         </div>
         <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
-          <button type="button" class="perf-select" id="dash-tv-btn" onclick="tvAbrir()" title="Abre o painel em tela cheia para a TV da sala (gira a cada 20 s: Hoje, Top 5, Mês e Ads)">📺 Modo TV</button>
+          <button type="button" class="perf-select" id="dash-tv-btn" onclick="tvAbrir()" title="Abre o painel em tela cheia para a TV da sala (gira a cada 20 s: Hoje, Top 5, Mês e Ads)">Modo TV</button>
           <select class="perf-select" id="dash-periodo" onchange="dashTrocarPeriodo(this.value)">
             <option value="hoje">Hoje</option>
             <option value="ontem">Ontem</option>
@@ -2614,7 +2614,7 @@ function renderHome(){
         <span class="home-evt-title">${e.title}</span>
         <span class="home-evt-cat cal-pill ${e.cat}">${catLabels[e.cat]||e.cat}</span>
       </div>`).join('')
-    : `<div class="home-agenda-empty">Nenhum evento nos próximos dias 🙌</div>`;
+    : `<div class="home-agenda-empty">Nenhum evento nos próximos dias.</div>`;
 
   // — ANOTAÇÕES VENCIDAS E VENCENDO —
   const overdue = notes.filter(n=>n.date&&n.date<today&&n.status==='pendente')
@@ -15819,7 +15819,7 @@ i.afl-b-parcial{ border:1px dashed var(--brand); background:repeating-linear-gra
       +'<small>'+(cm.restantes>0?'realizado + hoje projetado + média dos últimos 7 dias nos '+cm.restantes+' dia'+(cm.restantes===1?'':'s')+' que faltam':'realizado + hoje projetado (último dia do mês)')+'</small>'
       +(cm.meta?'<div class="tv-meta-l">Meta '+fRk(cm.meta)+' · '+(cm.projMes>=cm.meta?'<span class="tv-bom">projeção bate a meta ('+fP(cm.projMes/cm.meta-1,0)+')</span>':'<span class="tv-ruim">projeção '+fP(cm.projMes/cm.meta-1,0)+' da meta</span>')+'</div>'
         +barra(cm.realizado/cm.meta, cm.dia/cm.diasMes, 'esperado hoje')
-        +'<div class="tv-falta">'+(cm.falta>0?'Faltam <b>'+fRk(cm.falta)+'</b>'+(cm.restantes>0?' · <b>'+fRk(cm.porDiaFalta)+'</b> por dia depois de hoje':''):'<span class="tv-bom">Meta batida 🎯</span>')+'</div>'
+        +'<div class="tv-falta">'+(cm.falta>0?'Faltam <b>'+fRk(cm.falta)+'</b>'+(cm.restantes>0?' · <b>'+fRk(cm.porDiaFalta)+'</b> por dia depois de hoje':''):'<span class="tv-bom">Meta batida</span>')+'</div>'
         :'<div class="tv-meta-l">Sem meta para este mês</div>')
       +'</div></div>';
     h+='<div class="tv-kpis">'
@@ -16695,10 +16695,11 @@ var HubMC=(function(){
             ? '<div class="prm-ganho"><b>M.C. '+fPP(-x.quedaMc)+'</b><span>'+(o.vendaDia>0?fDif(x.ganho)+' de M.C. no mês':fDif(x.difMcRs)+' de M.C. por venda')+'</span></div></div>'
             : '<div class="prm-ganho"><b>'+(x.ganho>=0.5?'+'+fR0(x.ganho):fDif(x.dif_recebe))+'</b><span>'+(x.ganho>=0.5?'no mês':'por venda')+' · sem M.C.</span></div></div>')
         +(x.criterio==='mc'&&x.descExtra>0.0005?'<div><span class="prm-chip prm-chip-sobe">preço '+fP(100*x.descExtra,1).replace(/^/,'−')+' e M.C. '+(x.quedaMc<-0.05?'sobe':'igual')+'</span></div>':'')
-        +'<div class="prm-card-nome">'+esc(x.nome)+(validade(x)?' · '+esc(validade(x)):'')+'</div>'
+        +(temFaixa(x)?'<div><span class="prm-flex prm-flex-card" title="Oferta de preço flexível: a API do Mercado Livre e o painel mostram valores diferentes de rebate. As contas usam o menor. Confira no painel antes de aceitar.">Preço flexível: o ML banca de '+fR(x.rebate_rs)+' a '+fR(x.rebate_max)+'. Confira no painel.</span></div>':'')
+          +'<div class="prm-card-nome">'+esc(x.nome)+(validade(x)?' · '+esc(validade(x)):'')+'</div>'
         +'<table class="prm-ab"><thead><tr><th></th><th>Hoje</th><th>Com a oferta</th></tr></thead><tbody>'
           +lin('Preço', A?fR(A.preco):fR(o.preco_cheio), fR(x.preco), x.dif_preco<-0.005?'prm-pos':'')
-          +lin('ML banca', A?fR(A.rebate_rs):'R$ 0,00', fReb(x)+' <small>'+fP(x.meli_pct)+'</small>', 'prm-pos')
+          +lin('ML banca', A?fR(A.rebate_rs):'R$ 0,00', fReb(x,true)+' <small>'+fP(x.meli_pct)+'</small>', 'prm-pos')
           +lin('Você recebe', fR(A?A.recebe:o.preco_cheio), fR(x.recebe)+' <small>'+fDif(x.dif_recebe)+'</small>', n(x.dif_recebe)!==null&&x.dif_recebe<-0.005?'prm-neg':'prm-pos')
           +lin('M.C.', mcCel(o.mcHoje,o.mcHub), mcCel(x.mc,o.mcHub)+(x.quedaMc!==null?' <small>'+fPP(-x.quedaMc)+'</small>':''), x.quedaMc!==null&&x.quedaMc<-0.05?'prm-pos':'')
           +(x.mcRs!==null?lin('M.C. por venda', fR(x.mcRsHoje), fR(x.mcRs)+' <small>'+fDif(x.difMcRs)+'</small>', x.difMcRs<-0.005?'prm-neg':'prm-pos'):'')
@@ -16725,11 +16726,12 @@ var HubMC=(function(){
           +'<div class="prm-card-top"><div><span class="prm-sku">'+esc(o.sku||o.item_id)+'</span> '+chipStatus(x)+'<div class="prm-card-tit">'+esc(o.titulo)+'</div></div>'
             +'<div class="prm-ganho prm-ganho-comp"><b>−'+fP(100*x.descExtra,1)+'</b><span>no preço · M.C. '+fPP(-x.quedaMc)+'</span></div></div>'
           +(x.quedaMc<-0.05?'<div><span class="prm-chip prm-chip-sobe">preço menor e M.C. % sobe: o rebate baixa a tarifa</span></div>':'')
+          +(temFaixa(x)?'<div><span class="prm-flex prm-flex-card" title="Oferta de preço flexível: a API do Mercado Livre e o painel mostram valores diferentes de rebate. As contas usam o menor. Confira no painel antes de aceitar.">Preço flexível: o ML banca de '+fR(x.rebate_rs)+' a '+fR(x.rebate_max)+'. Confira no painel.</span></div>':'')
           +'<div class="prm-card-nome">'+esc(x.nome)+(validade(x)?' · '+esc(validade(x)):'')+(outras>0?' · <span class="prm-cinza">+'+outras+' outra'+(outras>1?'s':'')+' dentro do limite</span>':'')+'</div>'
           +'<div class="prm-card-nome prm-cinza">Hoje: '+esc(At.nome)+(o.rebate>0?' (rebate '+fR(o.rebate)+')':' (sem rebate)')+'</div>'
           +'<table class="prm-ab"><thead><tr><th></th><th>Hoje</th><th>Com a oferta</th></tr></thead><tbody>'
             +lin('Preço', fR(At.preco), fR(x.preco)+' <small>'+fDif(x.dif_preco)+'</small>', 'prm-pos')
-            +lin('ML banca', fR(o.rebate||0), fReb(x)+' <small>'+fP(x.meli_pct)+'</small>', 'prm-pos')
+            +lin('ML banca', fR(o.rebate||0), fReb(x,true)+' <small>'+fP(x.meli_pct)+'</small>', 'prm-pos')
             +lin('Você recebe', fR(At.recebe!==null?At.recebe:At.preco), fR(x.recebe)+' <small>'+fDif(x.dif_recebe)+'</small>', x.dif_recebe<0?'prm-neg':'prm-pos')
             +lin('M.C.', mcCel(o.mcPromo,o.mcHub), mcCel(x.mc,o.mcHub)+' <small>'+fPP(-x.quedaMc)+'</small>')
             +lin('M.C. por venda', fR(x.mcRsHoje), fR(x.mcRs)+' <small>'+fDif(x.difMcRs)+'</small>', x.difMcRs<-0.005?'prm-neg':'prm-pos')
@@ -19400,6 +19402,80 @@ input[type=checkbox],input[type=radio]{ accent-color:var(--brand-ink); }
   .nav-led,.sidebar-logo::after,.kpi,.nav-item,.tab,.btn,.perf-select{ transition:none !important; }
 }
 
+/* ═══ Sistema todo ═══════════════════════════════════════════════════════ */
+
+/* Sub-abas (Mural/Sala, Ofertas/Gerente, Produtos/Experiência, Agenda/Anotações):
+   mesmo desenho das abas do design system, sem caixa alta mono. */
+.hub-secondary-nav{ gap:4px; border-bottom:1px solid var(--line) !important; margin:0 0 24px !important; }
+.hub-secondary-btn{ font-family:var(--font) !important; font-size:13px !important; letter-spacing:-.005em !important;
+  text-transform:none !important; font-weight:500 !important; color:var(--text-3) !important; padding:12px 16px !important;
+  border-bottom:2px solid transparent !important; margin-bottom:-1px; }
+.hub-secondary-btn:hover{ color:var(--text) !important; }
+.hub-secondary-btn.active{ color:var(--brand-ink) !important; border-bottom-color:var(--brand) !important; }
+.tab,.perf-subtab{ font-size:13px !important; font-weight:500 !important; }
+
+/* Pills de filtro: uma forma só em todas as abas */
+.led-chip,.mb-chip,.chip,.status-pill,#prm-faixa button,#cup-faixa button,.prm-marca,.prm-filtro{
+  border-radius:999px !important; border:1px solid var(--line-strong) !important; color:var(--text-2) !important;
+  font-size:12px !important; font-weight:500 !important; background:transparent !important; }
+.led-chip:hover,.mb-chip:hover,.chip:hover,.status-pill:hover,#prm-faixa button:hover,#cup-faixa button:hover{ background:var(--raise) !important; color:var(--text) !important; }
+.status-pill.active,#prm-faixa button.ativo,#cup-faixa button.ativo,.mb-chip.on,.led-chip.on,.chip.on,.chip.active{
+  background:var(--brand-tint) !important; color:var(--text) !important; border-color:var(--brand-ink) !important; }
+
+/* Cartões de indicador de outras abas (Promoções, Ads, Catálogo) */
+.prm-kpi{ padding:20px !important; border-radius:14px !important; background:var(--card) !important; border:1px solid var(--line) !important; text-align:left; }
+.prm-kpi.on{ border-color:var(--brand-ink) !important; background:var(--raise) !important; }
+.prm-kpi-l{ font-size:11px !important; font-weight:500 !important; letter-spacing:.06em !important; color:var(--text-3) !important; }
+.prm-kpi b{ font-size:24px !important; font-weight:500 !important; letter-spacing:-.025em !important; color:var(--text) !important; }
+.prm-kpi-d{ font-size:12px !important; color:var(--text-3) !important; }
+
+/* Promoções: cartões de oferta com respiro e sem estourar */
+.prm-cards{ grid-template-columns:repeat(auto-fill,minmax(340px,1fr)) !important; gap:16px !important; margin-top:16px !important; }
+.prm-card{ min-width:0; padding:20px !important; gap:10px !important; border-radius:14px !important; }
+.prm-ab{ table-layout:auto; }
+.prm-ab th,.prm-ab td{ padding:6px 6px !important; }
+.prm-flex-card{ margin-left:0 !important; white-space:normal !important; line-height:1.4; padding:3px 8px !important; border-radius:6px !important;
+  background:var(--amber-tint) !important; color:var(--amber) !important; font-weight:500 !important; font-size:11.5px !important; }
+.prm-sec{ margin-top:32px; }
+@media (max-width:768px){ .prm-cards{ grid-template-columns:1fr !important; } }
+
+/* Tabelas: cabeçalho e linhas iguais em todas as abas */
+thead th,.hub-thead th{ font-size:11px !important; letter-spacing:.06em !important; font-weight:500 !important; color:var(--text-3) !important; }
+.hub-tbody td,tbody td{ border-bottom-color:var(--line) !important; }
+.table-wrap{ border-radius:14px !important; border:1px solid var(--line) !important; }
+
+/* Gráficos: a grade tracejada some em todos; ficam a linha de base e os rótulos */
+svg line[stroke="var(--slate-100)"][stroke-dasharray]{ display:none; }
+svg text[font-family="var(--mono)"]{ font-family:var(--font) !important; }
+
+/* Títulos de seção e textos de apoio */
+.sec-title,.home-section-title{ font-size:15px !important; font-weight:600 !important; letter-spacing:-.01em !important; text-transform:none !important; }
+.prm-sec-sub,.sec-hint{ font-size:12.5px !important; color:var(--text-3) !important; font-weight:400 !important; letter-spacing:0 !important; }
+.fin-note,.prm-nota{ color:var(--text-3); }
+
+/* Superfícies de seção (Análise, Led, Agenda, Promoções) com o mesmo cartão */
+.surface,.fin-cascata,.chart-box,.agenda-layout,.notes-layout{ border-radius:14px !important; border:1px solid var(--line) !important; background:var(--card) !important; }
+
+/* Celular: cabeçalho da Central não espreme os filtros; herói + 3 cartões sem sobra */
+@media (max-width:768px){
+  #ol-cmd-btn{ padding-left:10px !important; padding-right:10px !important; }
+  #ol-cmd-btn .ol-kbd, #ol-cmd-btn .ol-cmd-rot{ display:none; }
+  .kpi-grid-alto > .kpi:last-child:nth-child(odd){ grid-column:1 / -1; }
+  .hub-secondary-btn{ padding:10px 12px !important; }
+}
+/* "Valem a pena" é notícia boa: o topo do cartão é verde, não coral (coral é alerta). */
+.prm-card:not(.prm-card-comp){ border-top:2px solid var(--green) !important; }
+.prm-card-comp{ border-top:2px solid var(--brand) !important; }
+.prm-kpi.prm-kpi-alerta{ border-color:rgba(239,111,97,.45) !important; }
+.prm-kpi.prm-kpi-alerta b{ color:var(--coral) !important; }
+.prm-kpi.prm-kpi-reb b{ color:var(--green) !important; }
+@media (min-width:1100px){ #page-ads .kpi-grid{ grid-template-columns:repeat(4,minmax(0,1fr)) !important; } }
+@media (max-width:768px){
+  .prm-kpi{ padding:14px !important; }
+  .prm-kpi b{ font-size:22px !important; }
+  .kpi{ padding:14px !important; }
+}
+
 </style>
 <script id="ol-v2-js">
 (function(){
@@ -19623,7 +19699,7 @@ input[type=checkbox],input[type=radio]{ accent-color:var(--brand-ink); }
     var b=document.createElement('button');
     b.type='button'; b.id='ol-cmd-btn'; b.className='perf-select'; b.title='Buscar SKU, MLB ou página';
     var mac=/Mac|iPhone|iPad/.test(navigator.platform||'');
-    b.innerHTML='<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>Buscar <span class="ol-kbd">'+(mac?'⌘':'Ctrl')+' K</span>';
+    b.innerHTML='<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg><span class="ol-cmd-rot">Buscar</span> <span class="ol-kbd">'+(mac?'⌘':'Ctrl')+' K</span>';
     b.addEventListener('click', abre);
     cab.insertBefore(b, cab.firstChild);
   }
