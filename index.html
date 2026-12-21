@@ -1337,6 +1337,7 @@ td[contenteditable]:focus::after { display:none; }
           <div class="page-subtitle" id="home-subtitle">Resumo da operação</div>
         </div>
         <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+          <button type="button" class="perf-select" id="dash-tv-btn" onclick="tvAbrir()" title="Abre o painel em tela cheia para a TV da sala (gira a cada 20 s: Hoje, Top 5, Mês e Ads)">📺 Modo TV</button>
           <select class="perf-select" id="dash-periodo" onchange="dashTrocarPeriodo(this.value)">
             <option value="hoje">Hoje</option>
             <option value="ontem">Ontem</option>
@@ -15398,6 +15399,447 @@ i.afl-b-parcial{ border:1px dashed var(--brand); background:repeating-linear-gra
 #promo-tabs{ margin-bottom:14px; }
 @media (max-width:1180px){ .ger-kpis{ grid-template-columns:repeat(3,minmax(0,1fr)); } }
 @media (max-width:768px){ .ger-kpis{ grid-template-columns:repeat(2,minmax(0,1fr)); } }
+</style>
+<script>
+/* ═══════════════════════════════════════════════════════════════════════════
+   MODO TV — Dashboard → "Modo TV" (21/12/2026). Para a TV da sala. SÓ LEITURA.
+
+   Tela cheia, sem clique, girando a cada 20 s entre 4 telas:
+     1. Hoje         faturamento (vs ontem no mesmo horário), pedidos, ticket,
+                     M.C., Ads/TACOS, projeção do dia pelo ritmo dos últimos 7
+                     dias, meta do dia e curva hora a hora (hoje × média 7 dias).
+     2. Top 5        os 5 SKUs que mais faturaram hoje, com M.C. e seta vs ontem.
+     3. Mês          faturamento do mês × meta (metas_mes), projeção do mês,
+                     quanto falta por dia, M.C./MPA/Ads do mês, vs mês passado.
+     4. Ads hoje     gasto, TACOS, ACOS, ROAS e os 5 SKUs que mais gastaram.
+   Fontes: o MESMO cálculo da Dashboard (window._dashPeriodo: ml_vendas +
+   ml_ads_reports + Hub, com "ontem até esta hora" das fotos do ml-live-hoje),
+   ml_ritmo_dia (pedidos por hora, últimos 7 dias), ml_ads_reports do dia e
+   metas_mes. Relê hoje a cada 2 min e o mês a cada 10 min.
+   ═══════════════════════════════════════════════════════════════════════════ */
+(function TvModule(){
+  var CONTA='Logbox', GIRO=20000, RELE_HOJE=120000, RELE_MES=600000, DIAS_RITMO=7;
+  var TELAS=['hoje','top','mes','ads'];
+  var NOME_MES=['janeiro','fevereiro','março','abril','maio','junho','julho','agosto','setembro','outubro','novembro','dezembro'];
+  var SEM=['domingo','segunda','terça','quarta','quinta','sexta','sábado'];
+  var _t={ aberto:false, i:0, giro:null, tHoje:null, tMes:null, tMouse:null, lock:null,
+           hoje:null, mes:null, ritmo:null, ads:null, meta:null, mesAnt:null, lidoHoje:null, lidoMes:null, erro:null };
+
+  function esc(t){ return String(t==null?'':t).replace(/[&<>"']/g,function(c){ return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]; }); }
+  function ok(v){ return v!==null && v!==undefined && isFinite(v); }
+  function fR0(v){ return ok(v) ? 'R$ '+Math.round(v).toLocaleString('pt-BR') : '—'; }
+  function fRk(v){ if(!ok(v)) return '—'; var a=Math.abs(v);
+    return a>=1e6 ? 'R$ '+(v/1e6).toFixed(2).replace('.',',')+' mi' : a>=1e4 ? 'R$ '+(v/1e3).toFixed(1).replace('.',',')+' mil' : fR0(v); }
+  function fN(v){ return ok(v) ? Math.round(v).toLocaleString('pt-BR') : '—'; }
+  function fP(v,c){ return ok(v) ? (v*100).toFixed(c===undefined?1:c).replace('.',',')+'%' : '—'; }
+  function diaISO(d){ return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0'); }
+  function hhmm(d){ return String(d.getHours()).padStart(2,'0')+':'+String(d.getMinutes()).padStart(2,'0'); }
+  function varia(a,b){ return (ok(a)&&ok(b)&&b!==0) ? a/b-1 : null; }
+  // seta: inv=true quando subir é ruim (TACOS, ACOS); pp=true para diferença em pontos
+  function seta(d, inv, pp){
+    if(!ok(d)) return '';
+    var z = pp ? Math.abs(d)<0.0005 : Math.abs(d)<0.0005;
+    if(z) return '<span class="tv-neutro">= igual</span>';
+    var bom = inv ? d<0 : d>0;
+    var txt = pp ? (Math.abs(d)*100).toFixed(1).replace('.',',')+' p.p.' : fP(Math.abs(d),1);
+    return '<span class="'+(bom?'tv-bom':'tv-ruim')+'">'+(d>0?'▲':'▼')+' '+txt+'</span>';
+  }
+
+  /* ── leitura ─────────────────────────────────────────────────────────── */
+  async function lerRitmo(){
+    var agora=new Date(), min=agora.getHours()*60+agora.getMinutes();
+    var r=await sb.rpc('ml_ritmo_dia',{p_conta:CONTA, p_dias:DIAS_RITMO, p_minuto:min});
+    if(r.error) throw new Error('ritmo: '+(r.error.message||r.error));
+    var d=r.data; if(typeof d==='string'){ try{ d=JSON.parse(d); }catch(e){} }
+    return d||{};
+  }
+  async function lerAds(hoje){
+    var r=await sbTodas(function(a,b){ return sbP('ml_ads_reports','item_id,gasto,vendas_atribuidas,cliques,impressoes')
+      .eq('conta',CONTA).eq('data',hoje).order('item_id',{ascending:true}).range(a,b); }, 'tv/ads');
+    if(r.error) throw new Error('ads: '+(r.error.message||r.error));
+    return r.data||[];
+  }
+  async function lerMeta(mesIni){
+    var r=await sb.from('metas_mes').select('faturamento,atualizado_em').eq('conta',CONTA).eq('mes',mesIni).limit(1);
+    if(r.error) return null;
+    return r.data && r.data[0] ? Number(r.data[0].faturamento) : null;
+  }
+  async function lerMesAnterior(dia){
+    // mês passado, do dia 1 até o mesmo dia de ontem (dias completos dos dois lados)
+    if(!(dia>=1)) return null;   // dia 1: ainda não há dia completo para comparar
+    var h=new Date(), ini=new Date(h.getFullYear(), h.getMonth()-1, 1);
+    var ultimoAnt=new Date(h.getFullYear(), h.getMonth(), 0).getDate();
+    var ate=new Date(h.getFullYear(), h.getMonth()-1, Math.min(dia, ultimoAnt));
+    var r=await sbTodas(function(a,b){ return sbP('ml_vendas','receita').eq('conta',CONTA).gte('data',diaISO(ini)).lte('data',diaISO(ate))
+      .order('data',{ascending:true}).order('item_id',{ascending:true}).range(a,b); }, 'tv/mes-anterior');
+    if(r.error) return null;
+    return { soma:(r.data||[]).reduce(function(s,x){ return s+(Number(x.receita)||0); },0), ate:diaISO(ate), mes:ini.getMonth() };
+  }
+  async function releHoje(){
+    try{
+      var agora=new Date(), hoje=diaISO(agora);
+      var r=await Promise.all([window._dashPeriodo('hoje', true), lerRitmo(), lerAds(hoje)]);
+      _t.hoje=r[0]; _t.ritmo=r[1]; _t.ads=r[2]; _t.lidoHoje=new Date(); _t.erro=null;
+    }catch(e){ console.warn('[Modo TV] hoje', e); _t.erro=String(e&&e.message||e); }
+    pintar();
+  }
+  async function releMes(){
+    try{
+      var h=new Date(), mesIni=diaISO(new Date(h.getFullYear(), h.getMonth(), 1));
+      var r=await Promise.all([window._dashPeriodo('mes', true), lerMeta(mesIni), lerMesAnterior(h.getDate()-1)]);
+      _t.mes=r[0]; _t.meta=r[1]; _t.mesAnt=r[2]; _t.lidoMes=new Date();
+    }catch(e){ console.warn('[Modo TV] mês', e); _t.erro=String(e&&e.message||e); }
+    pintar();
+  }
+
+  /* ── contas ──────────────────────────────────────────────────────────── */
+  // Fração do dia que os últimos 7 dias já tinham vendido até este minuto (somados).
+  function fracaoDia(R){
+    var dias=(R&&R.dias)||[], hoje=R&&R.hoje, ate=0, tot=0, n=0;
+    dias.forEach(function(d){ if(d.dia===hoje) return; var t=Number(d.total)||0, a=Number(d.ate)||0; if(t>0){ ate+=a; tot+=t; n++; } });
+    return n && tot>0 ? { f:ate/tot, n:n, mediaDia:tot/n } : null;
+  }
+  function curvas(R){
+    var hoje=R&&R.hoje, porDia={};
+    ((R&&R.horas)||[]).forEach(function(h){ (porDia[h.dia]=porDia[h.dia]||new Array(24).fill(0))[h.hora]=Number(h.valor)||0; });
+    var dias=Object.keys(porDia).filter(function(d){ return d!==hoje; });
+    var media=new Array(25).fill(0), hj=new Array(25).fill(0);
+    dias.forEach(function(d){ var c=0; for(var i=0;i<24;i++){ c+=porDia[d][i]; media[i+1]+=c/dias.length; } });
+    var c=0, ph=porDia[hoje]||new Array(24).fill(0); for(var i=0;i<24;i++){ c+=ph[i]; hj[i+1]=c; }
+    return { media:media, hoje:hj, nDias:dias.length };
+  }
+  function calcMes(){
+    var M=_t.mes, H=_t.hoje; if(!M) return null;
+    var agora=new Date(), dia=agora.getDate(), diasMes=new Date(agora.getFullYear(), agora.getMonth()+1, 0).getDate();
+    var hojeISO=diaISO(agora), serie=M.serie||[];
+    var fatHoje = H ? H.tot.fat : (serie.filter(function(s){ return s.data===hojeISO; })[0]||{}).fat||0;
+    var feitos=serie.filter(function(s){ return s.data<hojeISO; });
+    var ateOntem=feitos.reduce(function(s,x){ return s+(x.fat||0); },0);
+    var fr=fracaoDia(_t.ritmo), ult=feitos.slice(-7);
+    // média diária: os últimos 7 dias completos do mês; no começo do mês, os últimos 7 dias dos pedidos
+    var mediaDia = ult.length>=7 ? ult.reduce(function(s,x){ return s+(x.fat||0); },0)/ult.length : (fr ? fr.mediaDia : (ult.length ? ult.reduce(function(s,x){ return s+(x.fat||0); },0)/ult.length : null));
+    var projHoje = fr && fr.f>0.02 ? Math.max(fatHoje, fatHoje/fr.f) : (mediaDia||fatHoje);
+    var restantes=diasMes-dia;   // dias depois de hoje
+    var projMes = ateOntem + projHoje + (mediaDia||0)*restantes;
+    var meta=_t.meta, realizado=ateOntem+fatHoje;
+    var metaDia = meta ? Math.max(0, (meta-ateOntem)/(restantes+1)) : null;
+    var falta = meta ? Math.max(0, meta-realizado) : null;
+    var porDiaFalta = meta && restantes+1>0 ? Math.max(0, (meta-ateOntem-projHoje)/Math.max(1,restantes)) : null;
+    return { dia:dia, diasMes:diasMes, ateOntem:ateOntem, realizado:realizado, fatHoje:fatHoje, projHoje:projHoje, projMes:projMes,
+             meta:meta, metaDia:metaDia, serie:serie, hojeISO:hojeISO, falta:falta, porDiaFalta:porDiaFalta, mediaDia:mediaDia, restantes:restantes, fr:fr };
+  }
+
+  /* ── telas ───────────────────────────────────────────────────────────── */
+  function cab(titulo, sub){
+    var a=new Date();
+    return '<div class="tv-cab"><div><div class="tv-tit">'+titulo+'</div>'+(sub?'<div class="tv-sub">'+sub+'</div>':'')+'</div>'
+      +'<div class="tv-relogio">'+hhmm(a)+'<small>'+SEM[a.getDay()]+', '+String(a.getDate()).padStart(2,'0')+'/'+String(a.getMonth()+1).padStart(2,'0')+'</small></div></div>';
+  }
+  function kpi(rot, val, sub, cls){ return '<div class="tv-kpi '+(cls||'')+'"><span class="tv-kpi-l">'+rot+'</span><b>'+val+'</b><span class="tv-kpi-d">'+(sub||'')+'</span></div>'; }
+  function barra(pct, marca, rotMarca){
+    var p=Math.max(0,Math.min(1,pct||0)), m=ok(marca)?Math.max(0,Math.min(1,marca)):null;
+    return '<div class="tv-barra"><i style="width:'+(p*100).toFixed(1)+'%"></i>'+(m!==null?'<em style="left:'+(m*100).toFixed(1)+'%"><span>'+(rotMarca||'')+'</span></em>':'')+'</div>';
+  }
+  function grafico(R, H){
+    var cv=curvas(R), agora=new Date(), hAgora=agora.getHours()+agora.getMinutes()/60;
+    var hojeAte=((R&&R.dias)||[]).filter(function(d){ return d.dia===R.hoje; }).map(function(d){ return Number(d.ate)||0; })[0]||cv.hoje[Math.floor(hAgora)];
+    var mediaAte=cv.media[Math.floor(hAgora)]+(cv.media[Math.min(24,Math.floor(hAgora)+1)]-cv.media[Math.floor(hAgora)])*(hAgora%1);
+    var fator=mediaAte>0?hojeAte/mediaAte:1;
+    var max=Math.max(cv.media[24]*Math.max(1,fator), hojeAte, 1)*1.08;
+    var W=1000,Hh=260, x=function(h){ return h/24*W; }, y=function(v){ return Hh-v/max*Hh; };
+    function linha(arr, ate){ var pts=[]; for(var i=0;i<=ate;i++) pts.push(x(i).toFixed(1)+','+y(arr[i]).toFixed(1)); return pts.join(' '); }
+    var hjPts=[]; for(var i=0;i<=Math.floor(hAgora);i++) hjPts.push(x(i).toFixed(1)+','+y(cv.hoje[i]).toFixed(1));
+    hjPts.push(x(hAgora).toFixed(1)+','+y(hojeAte).toFixed(1));
+    var proj=[x(hAgora).toFixed(1)+','+y(hojeAte).toFixed(1)];
+    for(var k=Math.ceil(hAgora);k<=24;k++) proj.push(x(k).toFixed(1)+','+y(cv.media[k]*fator).toFixed(1));
+    var grade=[0,6,12,18,24].map(function(h){ return '<line x1="'+x(h)+'" x2="'+x(h)+'" y1="0" y2="'+Hh+'" class="tv-g-grade"/>'; }).join('');
+    var ponto='<b class="tv-g-ponto" style="left:'+(hAgora/24*100).toFixed(2)+'%;top:'+(y(hojeAte)/Hh*100).toFixed(2)+'%"></b>';
+    return '<div class="tv-graf"><div class="tv-g-caixa">'+ponto+'<svg viewBox="0 0 '+W+' '+Hh+'" preserveAspectRatio="none" aria-label="Curva hora a hora">'+grade
+      +'<polyline points="'+linha(cv.media,24)+'" class="tv-g-media"/>'
+      +'<polyline points="'+proj.join(' ')+'" class="tv-g-proj"/>'
+      +'<polyline points="'+hjPts.join(' ')+'" class="tv-g-hoje"/>'
+      +'</svg></div>'
+      +'<div class="tv-g-eixo"><span>0h</span><span>6h</span><span>12h</span><span>18h</span><span>24h</span></div>'
+      +'<div class="tv-g-leg"><span class="tv-l-hoje">Hoje</span><span class="tv-l-media">Média dos últimos '+cv.nDias+' dias</span><span class="tv-l-proj">Projeção</span></div></div>';
+  }
+  function telaHoje(){
+    var H=_t.hoje; if(!H) return cab('Hoje')+'<div class="tv-vazio">Carregando…</div>';
+    var t=H.tot, a=H.totA||null, mh=H.mesmaHora, cm=calcMes(), fr=fracaoDia(_t.ritmo), semAds=(mh&&mh.semAds)||!(t.ads>0);
+    var proj = cm ? cm.projHoje : (fr&&fr.f>0.02 ? t.fat/fr.f : null);
+    var comp = mh ? 'vs ontem até '+mh.corte : 'vs ontem';
+    var h=cab('Hoje', 'Mercado Livre · '+comp);
+    h+='<div class="tv-hero"><div><span class="tv-kpi-l">Faturamento</span><div class="tv-grande">'+fR0(t.fat)+'</div>'
+      +'<div class="tv-hero-d">'+seta(a?varia(t.fat,a.fat):null)+' <small>'+(a?fR0(a.fat)+(mh?' ontem até '+mh.corte:' ontem (dia inteiro)'):'')+'</small></div></div>'
+      +'<div class="tv-proj"><span class="tv-kpi-l">Projeção do dia</span><b>'+fRk(proj)+'</b>'
+      +'<small>pelo ritmo dos últimos '+(fr?fr.n:DIAS_RITMO)+' dias: até agora eles tinham feito '+(fr?fP(fr.f,0):'—')+' do dia</small>'
+      +(cm&&cm.metaDia?'<div class="tv-meta-l">Meta do dia '+fRk(cm.metaDia)+' · '+(proj>=cm.metaDia?'<span class="tv-bom">projeção bate a meta</span>':'<span class="tv-ruim">projeção '+fP(proj/cm.metaDia-1,0)+' da meta</span>')+'</div>'
+        +barra(t.fat/cm.metaDia, proj/cm.metaDia, 'projeção'):'')
+      +'</div></div>';
+    h+='<div class="tv-kpis">'
+      +kpi('Pedidos', fN(t.vendas), a?seta(varia(t.vendas,a.vendas)):'')
+      +kpi('Ticket médio', fR0(t.ticket), a?seta(varia(t.ticket,a.ticket)):'')
+      +kpi('M.C.', fP(t.mcPct), fR0(t.mcVal)+(a&&ok(a.mcPct)?' · '+seta(t.mcPct-a.mcPct,false,true):''))
+      +kpi('MPA', fP(t.mpaPct), fR0(t.mpaVal)+(a&&ok(a.mpaPct)&&!semAds?' · '+seta(t.mpaPct-a.mpaPct,false,true):''))
+      +kpi('Ads', fR0(t.ads), 'TACOS '+fP(t.tacos,2)+(a&&ok(a.tacos)&&!semAds?' · '+seta(t.tacos-a.tacos,true,true):''))
+      +'</div>';
+    h+=_t.ritmo ? grafico(_t.ritmo, H) : '';
+    return h;
+  }
+  function telaTop(){
+    var H=_t.hoje; if(!H) return cab('Top 5 de hoje')+'<div class="tv-vazio">Carregando…</div>';
+    var L=(H.linhas||[]).slice().sort(function(a,b){ return b.receita-a.receita; }).slice(0,5);
+    var max=L.length?L[0].receita:1, tot=H.tot.fat||0;
+    var h=cab('Top 5 de hoje', 'por faturamento · '+(tot?fP(L.reduce(function(s,o){ return s+o.receita; },0)/tot,0)+' do faturamento do dia':''));
+    if(!L.length) return h+'<div class="tv-vazio">Nenhuma venda hoje ainda.</div>';
+    h+='<div class="tv-top">'+L.map(function(o,i){
+      var ant=o.ant&&o.ant.receita>0?varia(o.receita,o.ant.receita):null;
+      return '<div class="tv-top-l"><div class="tv-top-n">'+(i+1)+'</div>'
+        +'<div class="tv-top-p"><div class="tv-top-sku">'+esc(o.sku)+'</div><div class="tv-top-tit">'+esc(o.titulo||'')+'</div>'
+        +'<div class="tv-top-bar"><i style="width:'+(o.receita/max*100).toFixed(1)+'%"></i></div></div>'
+        +'<div class="tv-top-v"><b>'+fR0(o.receita)+'</b><small>'+fN(o.unidades)+' un. · '+(ant!==null?seta(ant):(o.ant?'':'<span class="tv-novo">não vendeu ontem até agora</span>'))+'</small></div>'
+        +'<div class="tv-top-mc"><b>'+(ok(o.mcPct)?fP(o.mcPct):'—')+'</b><small>M.C. · MPA <span class="'+(ok(o.mpaPct)&&o.mpaPct<0?'tv-ruim':'')+'">'+(ok(o.mpaPct)?fP(o.mpaPct):'—')+'</span></small></div></div>';
+    }).join('')+'</div>';
+    return h;
+  }
+  function telaMes(){
+    var M=_t.mes, cm=calcMes(), agora=new Date();
+    var nome=NOME_MES[agora.getMonth()];
+    if(!M||!cm) return cab(nome[0].toUpperCase()+nome.slice(1)+' até agora')+'<div class="tv-vazio">Carregando…</div>';
+    var t=M.tot, A=_t.mesAnt, nomeAnt=A?NOME_MES[A.mes]:'';
+    var h=cab(nome[0].toUpperCase()+nome.slice(1)+' até agora', 'dia '+cm.dia+' de '+cm.diasMes+' · Mercado Livre');
+    h+='<div class="tv-hero"><div><span class="tv-kpi-l">Faturamento do mês</span><div class="tv-grande">'+fRk(cm.realizado)+'</div>'
+      +'<div class="tv-hero-d">'+(A&&A.soma>0&&cm.dia>1?seta(varia(cm.ateOntem,A.soma))+' <small>até ontem vs '+nomeAnt+' (1 a '+A.ate.slice(8)+')</small>':'')+'</div></div>'
+      +'<div class="tv-proj"><span class="tv-kpi-l">Projeção do mês</span><b>'+fRk(cm.projMes)+'</b>'
+      +'<small>'+(cm.restantes>0?'realizado + hoje projetado + média dos últimos 7 dias nos '+cm.restantes+' dia'+(cm.restantes===1?'':'s')+' que faltam':'realizado + hoje projetado (último dia do mês)')+'</small>'
+      +(cm.meta?'<div class="tv-meta-l">Meta '+fRk(cm.meta)+' · '+(cm.projMes>=cm.meta?'<span class="tv-bom">projeção bate a meta ('+fP(cm.projMes/cm.meta-1,0)+')</span>':'<span class="tv-ruim">projeção '+fP(cm.projMes/cm.meta-1,0)+' da meta</span>')+'</div>'
+        +barra(cm.realizado/cm.meta, cm.dia/cm.diasMes, 'esperado hoje')
+        +'<div class="tv-falta">'+(cm.falta>0?'Faltam <b>'+fRk(cm.falta)+'</b>'+(cm.restantes>0?' · <b>'+fRk(cm.porDiaFalta)+'</b> por dia depois de hoje':''):'<span class="tv-bom">Meta batida 🎯</span>')+'</div>'
+        :'<div class="tv-meta-l">Sem meta para este mês</div>')
+      +'</div></div>';
+    h+='<div class="tv-kpis">'
+      +kpi('M.C.', fP(t.mcPct), fRk(t.mcVal))
+      +kpi('MPA', fP(t.mpaPct), fRk(t.mpaVal)+' depois do Ads')
+      +kpi('Ads', fRk(t.ads), 'TACOS '+fP(t.tacos,2))
+      +kpi('Pedidos', fN(t.vendas), 'ticket '+fR0(t.ticket))
+      +kpi('Média por dia', fRk(cm.mediaDia), 'últimos 7 dias completos')
+      +'</div>';
+    h+=barrasMes(cm);
+    return h;
+  }
+  function barrasMes(cm){
+    var por={}; (cm.serie||[]).forEach(function(x){ por[x.data]=x.fat||0; });
+    var ag=new Date(), y=ag.getFullYear(), m=ag.getMonth(), dias=[];
+    for(var d=1; d<=cm.diasMes; d++){ var k=y+'-'+String(m+1).padStart(2,'0')+'-'+String(d).padStart(2,'0');
+      dias.push({d:d, k:k, v:k===cm.hojeISO?cm.fatHoje:(por[k]||0), hoje:k===cm.hojeISO, fut:k>cm.hojeISO}); }
+    var mm=cm.meta?cm.meta/cm.diasMes:null;
+    var max=Math.max.apply(null, dias.map(function(x){ return x.hoje?Math.max(x.v,cm.projHoje||0):x.v; }).concat([mm||0, cm.mediaDia||0, 1]))*1.1;
+    var col=dias.map(function(x){
+      var hP = x.hoje && cm.projHoje>x.v ? '<i class="tv-m-proj" style="height:'+(cm.projHoje/max*100).toFixed(1)+'%"></i>' : '';
+      var cls = x.fut ? 'tv-m-fut' : (mm && x.v>=mm ? 'tv-m-ok' : 'tv-m-abaixo');
+      return '<div class="tv-m-c'+(x.hoje?' tv-m-hoje':'')+'">'+hP+(x.fut?'':'<i class="'+cls+'" style="height:'+(x.v/max*100).toFixed(1)+'%"></i>')
+        +'<span>'+x.d+'</span></div>';
+    }).join('');
+    return '<div class="tv-graf tv-mes-g"><div class="tv-m-area">'+col
+      +(mm?'<div class="tv-m-linha" style="bottom:'+(mm/max*100).toFixed(1)+'%"><span>meta por dia '+fRk(mm)+'</span></div>':'')+'</div>'
+      +'<div class="tv-g-leg"><span class="tv-l-ok">Dia acima da meta diária</span><span class="tv-l-abaixo">Abaixo</span><span class="tv-l-pj">Hoje projetado</span></div></div>';
+  }
+  // mesma régua da Dashboard/lâmpada: TACOS acima do alvo do SKU (skus.tacos_alvo)
+  function acima(o){ try{ return typeof ledRegraAdsAcima==='function' && !!ledRegraAdsAcima(o); }catch(e){ return false; } }
+  function telaAds(){
+    var H=_t.hoje, A=_t.ads; if(!H||!A) return cab('Ads hoje')+'<div class="tv-vazio">Carregando…</div>';
+    var t=H.tot, a=H.totA||null, mh=H.mesmaHora, i2=H.i2sku||{};
+    var gasto=0, vend=0, cliq=0, porSku={};
+    A.forEach(function(r){ var g=Number(r.gasto)||0, v=Number(r.vendas_atribuidas)||0; gasto+=g; vend+=v; cliq+=Number(r.cliques)||0;
+      var k=i2[r.item_id]||('item:'+r.item_id), o=porSku[k]||(porSku[k]={sku:k, gasto:0, vend:0}); o.gasto+=g; o.vend+=v; });
+    var rec={}; (H.linhas||[]).forEach(function(o){ rec[o.sku]=o; });
+    var L=Object.keys(porSku).map(function(k){ return porSku[k]; }).filter(function(o){ return o.gasto>0; }).sort(function(x,y){ return y.gasto-x.gasto; }).slice(0,5);
+    var semAds = (mh && mh.semAds) || !(t.ads>0);
+    var h=cab('Ads hoje', 'parcial: o Mercado Livre atualiza o Ads com algumas horas de atraso');
+    h+='<div class="tv-kpis tv-kpis-4">'
+      +kpi('Gasto', fR0(t.ads), a&&!semAds?seta(varia(t.ads,a.ads),true)+' vs ontem até '+(mh?mh.corte:'agora'):'')
+      +kpi('TACOS', fP(t.tacos,2), a&&!semAds&&ok(a.tacos)?seta(t.tacos-a.tacos,true,true):'gasto ÷ faturamento total')
+      +kpi('ACOS', vend>0?fP(gasto/vend,2):'—', 'gasto ÷ vendas atribuídas ao Ads')
+      +kpi('ROAS', vend>0&&gasto>0?(vend/gasto).toFixed(1).replace('.',',')+'x':'—', fR0(vend)+' vendidos pelo Ads')
+      +'</div>';
+    h+='<div class="tv-sec">Quem mais gastou hoje</div>';
+    if(!L.length) return h+'<div class="tv-vazio">Sem gasto de Ads lido hoje ainda.</div>';
+    h+='<div class="tv-ads">'+L.map(function(o){
+      var r=rec[o.sku], tac=r&&r.receita>0?o.gasto/r.receita:null, acos=o.vend>0?o.gasto/o.vend:null;
+      return '<div class="tv-ads-l"><div class="tv-top-p"><div class="tv-top-sku">'+esc(o.sku)+'</div><div class="tv-top-tit">'+esc(r&&r.titulo||'')+'</div></div>'
+        +'<div class="tv-ads-c"><b>'+fR0(o.gasto)+'</b><small>gasto</small></div>'
+        +'<div class="tv-ads-c"><b>'+fR0(o.vend)+'</b><small>vendas do Ads</small></div>'
+        +'<div class="tv-ads-c"><b>'+fP(acos,1)+'</b><small>ACOS</small></div>'
+        +'<div class="tv-ads-c"><b class="'+(r&&acima(r)?'tv-alerta':'')+'">'+fP(tac,1)+'</b><small>TACOS do SKU'+(r&&ok(r.adsAlvo)?' · alvo '+fP(r.adsAlvo,1):'')+'</small></div></div>';
+    }).join('')+'</div>';
+    return h;
+  }
+  var PINTA={hoje:telaHoje, top:telaTop, mes:telaMes, ads:telaAds};
+
+  function pintar(){
+    var el=document.getElementById('tv'); if(!el) return;
+    TELAS.forEach(function(k){
+      var s=document.getElementById('tv-s-'+k); if(!s) return;
+      try{ s.innerHTML=PINTA[k](); }catch(e){ console.error('[Modo TV] '+k, e); s.innerHTML=cab(k)+'<div class="tv-vazio">Falhou ao montar esta tela: '+esc(e&&e.message||e)+'</div>'; }
+    });
+    var rod=document.getElementById('tv-rod');
+    if(rod) rod.innerHTML='<div class="tv-pontos">'+TELAS.map(function(k,i){ return '<i class="'+(i===_t.i?'on':'')+'"></i>'; }).join('')+'</div>'
+      +'<div class="tv-lido">'+(_t.erro?'<span class="tv-ruim">⚠ sem atualizar: '+esc(_t.erro).slice(0,80)+'</span> · ':'')+(_t.lidoHoje?'atualizado às '+hhmm(_t.lidoHoje):'lendo…')+'</div>';
+  }
+  function mostrar(i){
+    _t.i=(i+TELAS.length)%TELAS.length;
+    TELAS.forEach(function(k,j){ var s=document.getElementById('tv-s-'+k); if(s) s.classList.toggle('on', j===_t.i); });
+    var p=document.querySelectorAll('#tv-rod .tv-pontos i'); p.forEach(function(x,j){ x.classList.toggle('on', j===_t.i); });
+    // o relógio do cabeçalho anda a cada troca
+    var s=document.getElementById('tv-s-'+TELAS[_t.i]); if(s){ try{ s.innerHTML=PINTA[TELAS[_t.i]](); }catch(e){} }
+  }
+  async function manterAcesa(){
+    try{ if(navigator.wakeLock && document.visibilityState==='visible') _t.lock=await navigator.wakeLock.request('screen'); }catch(e){ /* TV sem suporte: segue */ }
+  }
+  function mexeu(){
+    var el=document.getElementById('tv'); if(!el) return;
+    el.classList.remove('tv-quieto'); clearTimeout(_t.tMouse);
+    _t.tMouse=setTimeout(function(){ el.classList.add('tv-quieto'); }, 3000);
+  }
+  function tecla(e){
+    if(!_t.aberto) return;
+    if(e.key==='Escape') window.tvFechar();
+    else if(e.key==='ArrowRight'){ mostrar(_t.i+1); reiniciarGiro(); }
+    else if(e.key==='ArrowLeft'){ mostrar(_t.i-1); reiniciarGiro(); }
+  }
+  function reiniciarGiro(){ clearInterval(_t.giro); _t.giro=setInterval(function(){ mostrar(_t.i+1); }, GIRO); }
+  function visivel(){ if(_t.aberto && document.visibilityState==='visible'){ manterAcesa(); releHoje(); } }
+
+  window.tvAbrir=function(){
+    if(_t.aberto) return;
+    _t.aberto=true; _t.i=0;
+    var el=document.createElement('div'); el.id='tv';
+    el.innerHTML=TELAS.map(function(k,i){ return '<section class="tv-s'+(i===0?' on':'')+'" id="tv-s-'+k+'"></section>'; }).join('')
+      +'<div class="tv-rod" id="tv-rod"></div>'
+      +'<div class="tv-ctl"><button type="button" onclick="tvMeta()">Meta do mês</button><button type="button" onclick="tvFechar()">✕ Sair</button></div>';
+    document.body.appendChild(el); document.body.classList.add('tv-on');
+    try{ if(document.documentElement.requestFullscreen) document.documentElement.requestFullscreen().catch(function(){}); }catch(e){}
+    manterAcesa(); pintar(); mexeu();
+    el.addEventListener('mousemove', mexeu); el.addEventListener('click', mexeu);
+    document.addEventListener('keydown', tecla); document.addEventListener('visibilitychange', visivel);
+    releHoje(); releMes();
+    _t.tHoje=setInterval(releHoje, RELE_HOJE); _t.tMes=setInterval(releMes, RELE_MES);
+    reiniciarGiro();
+  };
+  window.tvFechar=function(){
+    if(!_t.aberto) return;
+    _t.aberto=false; clearInterval(_t.giro); clearInterval(_t.tHoje); clearInterval(_t.tMes); clearTimeout(_t.tMouse);
+    document.removeEventListener('keydown', tecla); document.removeEventListener('visibilitychange', visivel);
+    try{ if(_t.lock) _t.lock.release(); }catch(e){} _t.lock=null;
+    var el=document.getElementById('tv'); if(el) el.remove(); document.body.classList.remove('tv-on');
+    try{ if(document.fullscreenElement && document.exitFullscreen) document.exitFullscreen(); }catch(e){}
+  };
+  window.tvMeta=async function(){
+    var h=new Date(), mesIni=diaISO(new Date(h.getFullYear(), h.getMonth(), 1)), nome=NOME_MES[h.getMonth()];
+    var atual=_t.meta?String(Math.round(_t.meta)):'';
+    var v=prompt('Meta de faturamento do Mercado Livre em '+nome+' (R$):', atual);
+    if(v===null) return;
+    var n=Number(String(v).replace(/[^\d,.-]/g,'').replace(/\./g,'').replace(',','.'));
+    if(!(n>0)){ alert('Valor inválido.'); return; }
+    var r=await sb.from('metas_mes').upsert({conta:CONTA, mes:mesIni, faturamento:n, atualizado_em:new Date().toISOString()},{onConflict:'conta,mes'});
+    if(r.error){ alert('Não consegui gravar a meta: '+(r.error.message||r.error)); return; }
+    _t.meta=n; pintar();
+  };
+  window._tv={ estado:_t, calcMes:calcMes, fracaoDia:fracaoDia, curvas:curvas };
+})();
+</script>
+<style id="tv-css">
+/* ═══ Modo TV (21/12/2026) — tudo em vw/vh para ler a 3–4 m ═══ */
+body.tv-on{ overflow:hidden; }
+#tv{ position:fixed; inset:0; z-index:99999; background:#07090B; color:#E8ECF1; font-family:var(--font);
+  padding:3.2vh 3.6vw 6vh; box-sizing:border-box; overflow:hidden; }
+#tv.tv-quieto{ cursor:none; }
+#tv.tv-quieto .tv-ctl{ opacity:0; pointer-events:none; }
+.tv-s{ position:absolute; inset:3.2vh 3.6vw 7vh; display:flex; flex-direction:column; gap:2.6vh; opacity:0; transition:opacity .6s ease; pointer-events:none; }
+.tv-s.on{ opacity:1; pointer-events:auto; }
+.tv-cab{ display:flex; justify-content:space-between; align-items:flex-start; }
+.tv-tit{ font-size:3.4vw; font-weight:700; letter-spacing:-.02em; line-height:1; }
+.tv-sub{ font-size:1.15vw; color:#8A94A3; margin-top:.8vh; }
+.tv-relogio{ font-size:3vw; font-weight:600; font-variant-numeric:tabular-nums; text-align:right; line-height:1; }
+.tv-relogio small{ display:block; font-size:1.1vw; color:#8A94A3; font-weight:500; margin-top:.6vh; }
+.tv-hero{ display:grid; grid-template-columns:1.25fr 1fr; gap:3vw; align-items:end; }
+.tv-grande{ font-size:8.4vw; font-weight:700; letter-spacing:-.03em; line-height:1; color:#5BD38A; font-variant-numeric:tabular-nums; }
+.tv-hero-d{ font-size:1.7vw; margin-top:1vh; }
+.tv-hero-d small{ font-size:1.15vw; color:#8A94A3; margin-left:.6vw; }
+.tv-proj{ background:#0F1318; border:1px solid #1D242C; border-radius:1.2vw; padding:2.2vh 1.8vw; display:flex; flex-direction:column; gap:.8vh; }
+.tv-proj > b{ font-size:4vw; font-weight:700; line-height:1.05; font-variant-numeric:tabular-nums; }
+.tv-proj > small{ font-size:1vw; color:#8A94A3; }
+.tv-meta-l{ font-size:1.2vw; color:#C3CAD3; margin-top:.8vh; }
+.tv-falta{ font-size:1.25vw; color:#C3CAD3; }
+.tv-falta b{ color:#E8ECF1; }
+.tv-kpi-l{ font-size:1vw; letter-spacing:.12em; text-transform:uppercase; color:#8A94A3; font-weight:600; }
+.tv-kpis{ display:grid; grid-template-columns:repeat(5,minmax(0,1fr)); gap:1.2vw; }
+.tv-kpis-4{ grid-template-columns:repeat(4,minmax(0,1fr)); }
+.tv-kpi{ background:#0F1318; border:1px solid #1D242C; border-radius:1vw; padding:1.8vh 1.3vw; display:flex; flex-direction:column; gap:.6vh; min-width:0; }
+.tv-kpi > b{ font-size:2.5vw; font-weight:700; line-height:1.05; font-variant-numeric:tabular-nums; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.tv-kpi-d{ font-size:1.05vw; color:#8A94A3; }
+.tv-bom{ color:#5BD38A; font-weight:600; }
+.tv-ruim{ color:#FF7A6B; font-weight:600; }
+.tv-alerta{ color:#F2C230; font-weight:700; }
+.tv-neutro{ color:#8A94A3; }
+.tv-novo{ color:#7CC0F7; }
+.tv-barra{ position:relative; height:1.6vh; background:#1A2027; border-radius:1vh; margin:1.4vh 0 2.2vh; }
+.tv-barra > i{ position:absolute; left:0; top:0; bottom:0; background:#5BD38A; border-radius:1vh; }
+.tv-barra > em{ position:absolute; top:-.7vh; bottom:-.7vh; width:.25vw; min-width:3px; background:#F2C230; border-radius:2px; }
+.tv-barra > em span{ position:absolute; top:3.2vh; left:50%; transform:translateX(-50%); font-size:.85vw; font-style:normal; color:#F2C230; white-space:nowrap; }
+.tv-graf{ flex:1; min-height:0; display:flex; flex-direction:column; background:#0B0E12; border:1px solid #1D242C; border-radius:1vw; padding:1.6vh 1.4vw 1vh; }
+.tv-g-caixa{ position:relative; flex:1; min-height:0; display:flex; }
+.tv-graf svg{ flex:1; width:100%; height:100%; min-height:0; }
+.tv-g-grade{ stroke:#1A2027; stroke-width:1; vector-effect:non-scaling-stroke; }
+.tv-g-media{ fill:none; stroke:#5F6A78; stroke-width:3; stroke-dasharray:8 7; vector-effect:non-scaling-stroke; }
+.tv-g-proj{ fill:none; stroke:#5BD38A; stroke-width:3; stroke-dasharray:3 6; opacity:.7; vector-effect:non-scaling-stroke; }
+.tv-g-hoje{ fill:none; stroke:#5BD38A; stroke-width:5; vector-effect:non-scaling-stroke; }
+.tv-g-ponto{ position:absolute; width:1.1vw; height:1.1vw; margin:-.55vw 0 0 -.55vw; border-radius:50%; background:#5BD38A; border:3px solid #07090B; box-shadow:0 0 0 .5vw rgba(91,211,138,.18); }
+.tv-g-eixo{ display:flex; justify-content:space-between; font-size:.95vw; color:#5F6A78; margin-top:.4vh; }
+.tv-g-leg{ display:flex; gap:2vw; font-size:1vw; color:#8A94A3; margin-top:.4vh; }
+.tv-g-leg span::before{ content:""; display:inline-block; width:1.6vw; height:.4vh; margin-right:.5vw; vertical-align:middle; }
+.tv-l-hoje::before{ background:#5BD38A; }
+.tv-l-media::before{ background:repeating-linear-gradient(90deg,#5F6A78 0 8px,transparent 8px 14px); }
+.tv-l-proj::before{ background:repeating-linear-gradient(90deg,#5BD38A 0 3px,transparent 3px 8px); opacity:.7; }
+.tv-top, .tv-ads{ display:flex; flex-direction:column; gap:1.4vh; flex:1; min-height:0; justify-content:center; }
+.tv-top-l{ display:grid; grid-template-columns:4.5vw minmax(0,1fr) 19vw 13vw; gap:1.6vw; align-items:center; background:#0F1318; border:1px solid #1D242C; border-radius:1vw; padding:1.8vh 1.6vw; }
+.tv-top-n{ font-size:4vw; font-weight:700; color:#F2C230; text-align:center; line-height:1; }
+.tv-top-sku{ font-family:var(--mono); font-size:2.1vw; font-weight:700; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.tv-top-tit{ font-size:1.1vw; color:#8A94A3; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; margin-top:.3vh; }
+.tv-top-bar{ height:.9vh; background:#1A2027; border-radius:.5vh; margin-top:1.1vh; overflow:hidden; }
+.tv-top-bar i{ display:block; height:100%; background:#5BD38A; border-radius:.5vh; }
+.tv-top-v, .tv-top-mc, .tv-ads-c{ display:flex; flex-direction:column; align-items:flex-end; gap:.4vh; }
+.tv-top-v b{ font-size:2.6vw; font-weight:700; font-variant-numeric:tabular-nums; }
+.tv-top-mc b, .tv-ads-c b{ font-size:2.2vw; font-weight:700; font-variant-numeric:tabular-nums; }
+.tv-top-v small, .tv-top-mc small, .tv-ads-c small{ font-size:1vw; color:#8A94A3; }
+.tv-ads-l{ display:grid; grid-template-columns:minmax(0,1fr) 12vw 13vw 10vw 13vw; gap:1.6vw; align-items:center; background:#0F1318; border:1px solid #1D242C; border-radius:1vw; padding:1.2vh 1.6vw; }
+.tv-ads-l .tv-top-sku{ font-size:1.8vw; }
+.tv-ads-c b{ font-size:1.9vw !important; }
+.tv-sec{ font-size:1.2vw; letter-spacing:.12em; text-transform:uppercase; color:#8A94A3; font-weight:600; }
+.tv-vazio{ font-size:1.6vw; color:#8A94A3; margin-top:10vh; text-align:center; }
+.tv-rod{ position:absolute; left:3.6vw; right:3.6vw; bottom:2.2vh; display:flex; justify-content:space-between; align-items:center; }
+.tv-pontos{ display:flex; gap:.6vw; }
+.tv-pontos i{ width:.7vw; height:.7vw; border-radius:50%; background:#2A323B; transition:background .4s; }
+.tv-pontos i.on{ background:#5BD38A; }
+.tv-lido{ font-size:.95vw; color:#5F6A78; }
+.tv-ctl{ position:absolute; top:1.4vh; left:50%; transform:translateX(-50%); display:flex; gap:.6vw; transition:opacity .4s; z-index:2; }
+.tv-ctl button{ font-family:var(--font); font-size:13px; padding:7px 14px; border-radius:20px; border:1px solid #2A323B; background:#11161B; color:#C3CAD3; cursor:pointer; }
+.tv-ctl button:hover{ color:#fff; border-color:#5F6A78; }
+.tv-mes-g{ padding-bottom:1.4vh; }
+.tv-m-area{ position:relative; flex:1; min-height:0; display:flex; align-items:stretch; gap:.35vw; padding-bottom:2.6vh; }
+.tv-m-c{ position:relative; flex:1; display:flex; align-items:flex-end; }
+.tv-m-c > i{ position:absolute; left:0; right:0; bottom:0; border-radius:.3vw .3vw 0 0; }
+.tv-m-c > span{ position:absolute; bottom:-2.6vh; left:0; right:0; text-align:center; font-size:.8vw; color:#5F6A78; }
+.tv-m-hoje > span{ color:#E8ECF1; font-weight:700; }
+.tv-m-ok{ background:#5BD38A; }
+.tv-m-abaixo{ background:#3E7D5A; }
+.tv-m-proj{ background:transparent; border:2px dashed #5BD38A; border-bottom:none; opacity:.7; }
+.tv-m-linha{ position:absolute; left:0; right:0; border-top:2px dashed #F2C230; margin-bottom:2.6vh; pointer-events:none; }
+.tv-m-linha span{ position:absolute; right:0; bottom:.4vh; font-size:.9vw; color:#F2C230; background:#0B0E12; padding:0 .4vw; }
+.tv-l-ok::before{ background:#5BD38A; }
+.tv-l-abaixo::before{ background:#3E7D5A; }
+.tv-l-pj::before{ background:repeating-linear-gradient(90deg,#5BD38A 0 4px,transparent 4px 8px); }
+#dash-tv-btn{ cursor:pointer; white-space:nowrap; }
+@media (max-width:768px){ #dash-tv-btn{ display:none; } }
 </style>
 <style id="cup-css">
 
