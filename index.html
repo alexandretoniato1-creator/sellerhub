@@ -10697,6 +10697,8 @@ window.finAbrirSku=function(chave){
   window._dashSomaDias=somaDias;
   window._dashBaldes=dashBaldes;   // exposto para teste
   window._dashTotais=dashTotais;
+  window._dashDelta=delta;                       // Ads usa a mesma seta
+  window._dashOntemMesmaHora=dashOntemMesmaHora; // e a mesma "ontem até esta hora"
   window._dashAgregar=dashAgregar;
 })();
 </script>
@@ -10886,41 +10888,153 @@ window.finAbrirSku=function(chave){
     }};
   }
 
-  function cartao(rot, val, sub, cor){
+  /* ── Comparativo (21/12/2026) ─────────────────────────────────────────────
+     Mesma régua da Dashboard: os N dias imediatamente anteriores; "Hoje" contra
+     ontem até a mesma hora (foto do ml-live-hoje). A foto não tem a venda
+     atribuída ao Ads, então Fat. Ads, ACOS e ROAS de "Hoje" ficam sem base; se a
+     base for a reserva de pedidos, nada de Ads tem base no mesmo horário. */
+  function brD(x, ano){ return x.slice(8)+'/'+x.slice(5,7)+(ano?'/'+x.slice(0,4):''); }
+  var _adsInicio=null;   // primeiro dia com relatório de Ads no banco
+  async function adsInicioHist(){
+    if(_adsInicio) return _adsInicio;
+    var q=await sb.from('ml_ads_reports').select('data').eq('conta','Logbox').order('data',{ascending:true}).limit(1);
+    _adsInicio = q.data && q.data[0] ? String(q.data[0].data).slice(0,10) : null;
+    return _adsInicio;
+  }
+  async function adsLerPeriodo(ini, fim){
+    var r=await Promise.all([
+      sbTodas(function(a,b){ return sbP('ml_ads_reports',
+        'item_id,data,gasto,vendas_atribuidas,impressoes,cliques,unidades_ads,unidades_organicas')
+        .eq('conta','Logbox').gte('data',ini).lte('data',fim)
+        .order('data',{ascending:false}).order('item_id',{ascending:true}).range(a,b); }, 'ads/relatorio-ant'),
+      sbTodas(function(a,b){ return sbP('ml_vendas','item_id,data,receita,unidades')
+        .eq('conta','Logbox').gte('data',ini).lte('data',fim)
+        .order('data',{ascending:false}).order('item_id',{ascending:true}).range(a,b); }, 'ads/vendas-ant')
+    ]);
+    var e=r.find(function(x){ return x && x.error; }); if(e) throw e.error;
+    return { ads:r[0].data||[], vendas:r[1].data||[] };
+  }
+  function linhaParou(a){
+    return { sku:a.sku, titulo:a.titulo, marca:a.marca, alvo:a.alvo, gasto:0, fatAds:0, receita:0, unidades:0,
+             unAds:0, unOrg:0, imp:0, clq:0, pctAds:null, acos:null, tacos:null, roas:null, convAds:null,
+             ctr:null, cpc:null, ant:a, parou:true, dGasto:-a.gasto };
+  }
+  // Liga cada linha à sua do período anterior; quem gastava antes e não gasta agora vira "parou".
+  function ligarAnt(linhas, linhasA){
+    var mA={}; (linhasA||[]).forEach(function(o){ mA[o.sku]=o; });
+    var tem={};
+    linhas.forEach(function(o){
+      o.ant=mA[o.sku]||null; tem[o.sku]=1;
+      o.dGasto = o.gasto-(o.ant?o.ant.gasto:0);
+      o.parou = !(o.gasto>0) && !!(o.ant && o.ant.gasto>0);
+      o.novo  = o.gasto>0 && !(o.ant && o.ant.gasto>0);
+    });
+    return (linhasA||[]).filter(function(a){ return !tem[a.sku] && a.gasto>0; }).map(linhaParou)
+      .sort(function(x,y){ return y.ant.gasto-x.ant.gasto; });
+  }
+  async function adsComparar(c, d, j){
+    var hj=window._dashJanela('hoje').ini, dA=null, comp=null;
+    if(j.ini===hj && j.fim===hj && window._dashOntemMesmaHora){
+      var mh=null; try{ mh=await window._dashOntemMesmaHora(); }catch(e){ mh=null; }
+      if(mh){
+        dA={ ads:mh.adsA||[], vendas:mh.vendasA||[] };
+        comp={ rot:'ontem até '+mh.corte, semAtrib:true, semAds:!mh.adsA };
+      }
+    }
+    if(!dA){
+      // Período anterior começando antes do histórico de Ads: a comparação sairia
+      // contra zero ("começou" em tudo). Melhor não comparar e dizer por quê.
+      var ini0=await adsInicioHist();
+      var outroAno = j.iniA.slice(0,4)!==j.ini.slice(0,4);
+      var rotA = j.iniA===j.fimA ? brD(j.iniA,outroAno) : brD(j.iniA,outroAno)+' a '+brD(j.fimA,outroAno);
+      if(ini0 && j.iniA<ini0){
+        c.semComp='Sem comparação: o período anterior ('+rotA+') começa antes do histórico de Ads, que vai de '+brD(ini0,true)+' em diante.';
+        return;
+      }
+      dA=await adsLerPeriodo(j.iniA, j.fimA);
+      var hojeSemFoto = j.ini===hj && j.fim===hj;
+      // "Hoje" sem a foto de ontem nesta hora: igual à Dashboard, compara o faturamento com
+      // ontem inteiro, mas o Ads fica sem base (seria "▼ 100%" toda manhã).
+      comp={ rot: hojeSemFoto ? 'ontem (dia inteiro)' : rotA, semAtrib:hojeSemFoto, semAds:hojeSemFoto };
+    }
+    // Hoje, antes de o ML entregar o primeiro relatório de Ads do dia, gasto zero não é "parou".
+    if(j.ini===hj && j.fim===hj && !(c.tot.gasto>0)){ comp.semAds=true; comp.semAtrib=true; }
+    var cA=adsCalcular({ snapDate:d.snapDate, anuncios:d.anuncios, skus:d.skus, ads:dA.ads, vendas:dA.vendas },
+                       { ini:j.iniA, fim:j.fimA, dias:j.dias });
+    c.totA=cA.tot; c.comp=comp; c.linhasA=cA.linhas;
+    c.pararam=ligarAnt(c.linhas, cA.linhas);
+    if(comp.semAds) c.pararam=[];
+  }
+  // Quais comparações não têm base (só acontece em "Hoje").
+  var ADS_CAMPOS={ gasto:1, acos:1, tacos:1, roas:1, pctAds:1, convAds:1, dGasto:1, cpc:1 };
+  var ATRIB_CAMPOS={ fatAds:1, acos:1, roas:1 };
+  function semBase(c, campo){
+    var k=c && c.comp; if(!k) return true;
+    return (k.semAds && ADS_CAMPOS[campo]) || (k.semAtrib && ATRIB_CAMPOS[campo]);
+  }
+  // tipo '%' = variação relativa; 'pp' = diferença em pontos. inv = subir é ruim.
+  function dlt(c, campo, atual, ant, tipo, inv){
+    if(semBase(c,campo) || !window._dashDelta) return '';
+    return window._dashDelta(atual, ant, tipo==='pp'?'pp':null, inv);
+  }
+  // TACOS acima do alvo do SKU além da tolerância — a mesma régua da Dashboard/lâmpada.
+  function tacosAcima(o){
+    var tol=(typeof LED_DESVIO_ADS==='number')?LED_DESVIO_ADS:0.02;
+    return o && o.alvo!==null && o.alvo!==undefined && o.tacos!==null && o.tacos!==undefined && o.gasto>0 && o.tacos-o.alvo>tol;
+  }
+
+  function cartao(rot, val, sub, cor, comp){
     return '<div class="kpi"><div class="kpi-l">'+rot+'</div>'
       +'<div class="kpi-v"'+(cor?' style="color:'+cor+'"':'')+'>'+val+'</div>'
+      +(comp?'<div class="kpi-d ads-comp">'+comp+'</div>':'')
       +'<div class="kpi-d">'+(sub||'')+'</div></div>';
   }
 
   function adsRenderAviso(c){
     var el=document.getElementById('ads-erro'); if(!el) return;
     var dp=c.diasPrelim||[];
-    if(!dp.length){ el.innerHTML=''; return; }
+    var compErro = c.compErro ? '<p class="fin-note" style="margin:0 0 8px">Não consegui ler o período anterior para comparar: '+esc(c.compErro)+'</p>'
+                 : (c.semComp ? '<p class="fin-note" style="margin:0 0 8px">'+esc(c.semComp)+'</p>' : '');
+    if(!dp.length){ el.innerHTML=compErro; return; }
     var br=function(x){ return x.slice(8)+'/'+x.slice(5,7); };
-    el.innerHTML='<div style="background:var(--amber-50);border:1px solid var(--amber-100);'
+    el.innerHTML=compErro+'<div style="background:var(--amber-50);border:1px solid var(--amber-100);'
       +'border-radius:var(--radius);padding:11px 14px;font-size:12px;color:var(--slate-700);line-height:1.6">'
       +'<strong>'+dp.length+' dia'+(dp.length>1?'s':'')+' ainda preliminar'+(dp.length>1?'es':'')+'</strong> '
       +'no período ('+dp.map(br).join(' · ')+'). O Mercado Livre fecha o relatório de Ads com atraso '
       +'e revisa esses números nos próximos dias — normalmente para cima. '
-      +'Eles estão contados aqui; trate como provisório.</div>';
+      +'Eles estão contados aqui; trate como provisório.'
+      +(c.comp && c.comp.rot.indexOf('ontem')<0 ? ' Na comparação, o gasto e a venda do Ads de agora tendem a subir um pouco quando o ML fechar esses dias.' : '')
+      +'</div>';
   }
 
   function adsRenderKpis(c){
-    var t=c.tot;
+    var t=c.tot, a=c.totA||null;
+    // linha de comparação: seta + quanto era no período anterior
+    function cmp(campo, tipo, inv, fmt){
+      if(!a) return '';
+      if(semBase(c,campo)) return '<span class="delta-neutral" title="A foto de ontem nesta hora não tem esse dado">sem base no mesmo horário</span>';
+      var d=dlt(c, campo, t[campo], a[campo], tipo, inv), v=a[campo];
+      return d+(v===null||v===undefined||!isFinite(v)?'':' <span class="ads-antes">antes '+fmt(v)+'</span>');
+    }
+    // alvo de TACOS da conta = média dos alvos dos SKUs (skus.tacos_alvo) ponderada pela receita
+    var aS=0, aB=0; c.linhas.forEach(function(o){ if(o.alvo!==null && o.receita>0){ aS+=o.alvo*o.receita; aB+=o.receita; } });
+    var alvoT = aB>0 ? aS/aB : null;
     var g='<div class="kpi-grid">';
-    g+=cartao('Gasto em Ads', fR(t.gasto), fN(t.clq)+' cliques'+(t.cpc?' · CPC '+fR(t.cpc):''));
-    g+=cartao('Faturamento Ads', fR(t.fatAds), 'atribuído ao anúncio');
-    g+=cartao('Faturamento total', fR(t.fat), 'pago + orgânico');
-    g+=cartao('ACOS', fP(t.acos), 'gasto ÷ faturamento Ads');
-    g+=cartao('TACOS', fP(t.tacos), 'gasto ÷ faturamento total', t.tacos>0.08?'var(--coral-500)':'var(--slate-900)');
-    g+=cartao('ROAS', fX(t.roas), 'retorno por real investido',
-      t.roas!==null && t.roas<3 ? 'var(--coral-500)':'var(--green-600)');
+    g+=cartao('Gasto em Ads', fR(t.gasto), fN(t.clq)+' cliques'+(t.cpc?' · CPC '+fR(t.cpc):''), null, cmp('gasto','%',true,fR));
+    g+=cartao('Faturamento Ads', fR(t.fatAds), 'atribuído ao anúncio', null, cmp('fatAds','%',false,fR));
+    g+=cartao('Faturamento total', fR(t.fat), 'pago + orgânico', null, cmp('fat','%',false,fR));
+    g+=cartao('ACOS', fP(t.acos), 'gasto ÷ faturamento Ads', null, cmp('acos','pp',true,fP));
+    g+=cartao('TACOS', fP(t.tacos), 'gasto ÷ faturamento total'
+      +(alvoT!==null?' · alvo '+fP(alvoT)+(t.fat>0&&aB<t.fat?' <span title="Só entram os SKUs com TACOS alvo preenchido">('+fP(aB/t.fat,0)+' da receita)</span>':''):''),
+      null, cmp('tacos','pp',true,fP));
+    g+=cartao('ROAS', fX(t.roas), 'retorno por real investido', null, cmp('roas','%',false,fX));
     g+=cartao('Venda empurrada', fP(t.pctAds,0),
-      t.pctAds===null?'sem atribuição': fN(t.unAds)+' via Ads · '+fN(t.unOrg)+' orgânicas',
-      t.pctAds!==null && t.pctAds>0.6 ? 'var(--coral-500)':'var(--slate-900)');
+      t.pctAds===null?'sem atribuição': fN(t.unAds)+' via Ads · '+fN(t.unOrg)+' orgânicas', null, cmp('pctAds','pp',true,function(v){ return fP(v,0); }));
     g+=cartao('Conversão do anúncio', fP(t.convAds), 'unidades ÷ cliques'
-      +(t.ctr!==null?' · CTR '+fP(t.ctr,2):''));
+      +(t.ctr!==null?' · CTR '+fP(t.ctr,2):''), null, cmp('convAds','pp',false,fP));
     g+='</div>';
+    if(a && c.comp) g+='<div class="ads-comp-rot">Comparado com '+esc(c.comp.rot)
+      +' — mesma régua de período da Dashboard. ▲▼ verde é melhor, vermelho é pior: mais gasto aparece em vermelho mesmo quando trouxe venda; olhe junto o TACOS e o ROAS.</div>';
     g+='<div style="margin-top:10px;font-size:11.5px;color:var(--slate-400);line-height:1.6">'
       +'<strong>ROAS é múltiplo, não porcentagem</strong> — R$ '+fN(Math.round(t.roas||0))+' de retorno para cada R$ 1 gasto. '
       +'ACOS mede a campanha; TACOS mede o peso dela na operação. ACOS alto com TACOS baixo é campanha cara '
@@ -10981,18 +11095,42 @@ window.finAbrirSku=function(chave){
   function adsRenderTabela(c){
     var el=document.getElementById('ads-tabela');
     var q=_ads.busca.toLowerCase();
-    var base = _ads.agrupar==='marca' ? adsPorMarca(c.linhas) : c.linhas;
+    var base, pararam;
+    if(_ads.agrupar==='marca'){
+      base=adsPorMarca(c.linhas);
+      pararam=c.linhasA ? ligarAnt(base, adsPorMarca(c.linhasA)) : [];
+      if(semBase(c,'gasto')) pararam=[];
+    } else { base=c.linhas; pararam=c.pararam||[]; }
+    var temComp=!!c.linhasA;
+    var antesOrd = _ads.ordem==='dGasto';   // ordenando pela variação, "parou" entra na ordem
+    if(antesOrd) base=base.concat(pararam);
     var linhas=base.filter(function(o){
       return !q || o.sku.toLowerCase().indexOf(q)>=0 || String(o.titulo).toLowerCase().indexOf(q)>=0;
     });
     var campo=_ads.ordem, dir=_ads.desc?-1:1;
+    var nTotal=linhas.length;
     linhas=linhas.slice().sort(function(a,b){
       var va=a[campo], vb=b[campo];
       if(va===null||va===undefined) return 1;
       if(vb===null||vb===undefined) return -1;
       return (va-vb)*dir;
     });
-    if(!linhas.length){ el.innerHTML='<div class="fin-cascata"><p class="fin-note">Nada bate com esse filtro.</p></div>'; return; }
+    var parouFim = antesOrd ? [] : pararam.filter(function(o){
+      return !q || o.sku.toLowerCase().indexOf(q)>=0 || String(o.titulo).toLowerCase().indexOf(q)>=0; });
+    if(!linhas.length && !parouFim.length){ el.innerHTML='<div class="fin-cascata"><p class="fin-note">Nada bate com esse filtro.</p></div>'; return; }
+    linhas=linhas.slice(0,100).concat(parouFim);
+    function v(o, campo, tipo, inv, fmt){
+      if(!temComp || !o.ant) return '';
+      var d=dlt(c, campo, o[campo], o.ant[campo], tipo, inv); if(!d) return '';
+      var a=o.ant[campo];
+      return '<div class="dash-var"'+(a===null||a===undefined||!isFinite(a)?'':' title="período comparado: '+fmt(a)+'"')+'>'+d+'</div>';
+    }
+    function dG(o){
+      if(!temComp || semBase(c,'dGasto')) return '—';
+      var x=o.dGasto; if(x===null||x===undefined||!isFinite(x)) return '—';
+      if(Math.abs(x)<0.005) return '<span style="color:var(--slate-400)">=</span>';
+      return '<span style="color:'+(x>0?'var(--coral-500)':'var(--green-600)')+'">'+(x>0?'+':'−')+fR(Math.abs(x)).replace('R$ ','R$ ')+'</span>';
+    }
 
     function th(rot, campo2){
       var ativo=_ads.ordem===campo2;
@@ -11000,25 +11138,29 @@ window.finAbrirSku=function(chave){
         +'<span style="color:'+(ativo?'var(--slate-900)':'var(--slate-200)')+'"> '
         +(ativo ? (_ads.desc?'▼':'▲') : '↕')+'</span></th>';
     }
-    var corpo=linhas.slice(0,100).map(function(o){
-      var corTacos = o.tacos===null ? '' :
-        (o.alvo!==null && o.tacos>o.alvo ? 'var(--coral-500)' : (o.tacos>0.08?'var(--amber-600)':'var(--slate-600)'));
-      var corRoas = o.roas===null ? '' : (o.roas<3?'var(--coral-500)':'var(--green-600)');
-      return '<tr>'
+    var corpo=linhas.map(function(o){
+      // Régua da Dashboard: só o alvo do SKU (skus.tacos_alvo), com a mesma tolerância. Sem alvo, neutro.
+      var corTacos = o.tacos===null ? '' : (tacosAcima(o) ? 'var(--amber-600)' : 'var(--slate-600)');
+      var corRoas = '';
+      var tag = !temComp || semBase(c,'gasto') ? ''
+        : (o.parou ? ' <span class="dash-zerou" title="Gastou no período comparado e nada agora">parou</span>'
+        : (o.novo ? ' <span class="dash-novo" title="Sem gasto no período comparado">começou</span>' : ''));
+      return '<tr'+(o.parou&&!(o.receita>0)?' class="dash-zerado"':'')+'>'
         +'<td style="max-width:230px">'
         +(_ads.agrupar==='marca'
-          ? '<div style="font-size:12.5px;color:var(--slate-900);font-weight:600">'+esc(o.titulo)+'</div>'
+          ? '<div style="font-size:12.5px;color:var(--slate-900);font-weight:600">'+esc(o.titulo)+tag+'</div>'
           : '<div style="font-family:var(--mono);font-size:12.5px;color:var(--slate-900);font-weight:600">'+esc(o.sku)
-            +(o.marca?' <span style="color:var(--blue-600);font-weight:400">'+esc(o.marca)+'</span>':'')+'</div>'
+            +(o.marca?' <span style="color:var(--blue-600);font-weight:400">'+esc(o.marca)+'</span>':'')+tag+'</div>'
             +'<div style="font-size:11px;color:var(--slate-400);overflow:hidden;text-overflow:ellipsis;white-space:nowrap">'+esc(o.titulo)+'</div>')
         +'</td>'
-        +'<td data-rot="Gasto">'+fR(o.gasto)+'</td>'
-        +'<td data-rot="Fat. Ads">'+fR(o.fatAds)+'</td>'
-        +'<td data-rot="Fat. total">'+fR(o.receita)+'</td>'
-        +'<td data-rot="ACOS">'+fP(o.acos)+'</td>'
+        +'<td data-rot="Gasto">'+fR(o.gasto)+v(o,'gasto','%',true,fR)+'</td>'
+        +(temComp?'<td data-rot="Δ Gasto">'+dG(o)+'</td>':'')
+        +'<td data-rot="Fat. Ads">'+fR(o.fatAds)+v(o,'fatAds','%',false,fR)+'</td>'
+        +'<td data-rot="Fat. total">'+fR(o.receita)+v(o,'receita','%',false,fR)+'</td>'
+        +'<td data-rot="ACOS">'+fP(o.acos)+v(o,'acos','pp',true,fP)+'</td>'
         +'<td data-rot="TACOS" style="color:'+corTacos+'">'+fP(o.tacos)
-          +(o.alvo!==null?'<span style="color:var(--slate-300)"> /'+fP(o.alvo,0)+'</span>':'')+'</td>'
-        +'<td data-rot="ROAS" style="color:'+corRoas+'">'+fX(o.roas)+'</td>'
+          +(o.alvo!==null?'<span style="color:var(--slate-300)"> /'+fP(o.alvo,0)+'</span>':'')+v(o,'tacos','pp',true,fP)+'</td>'
+        +'<td data-rot="ROAS"'+(corRoas?' style="color:'+corRoas+'"':'')+'>'+fX(o.roas)+v(o,'roas','%',false,fX)+'</td>'
         +'<td data-rot="Un. Ads">'+fN(o.unAds)+'</td>'
         +'<td data-rot="Un. orgânicas">'+fN(o.unOrg)+'</td>'
         +'<td data-rot="% empurrada">'+fP(o.pctAds,0)+'</td>'
@@ -11028,12 +11170,14 @@ window.finAbrirSku=function(chave){
     }).join('');
 
     el.innerHTML='<div class="table-wrap"><table><thead class="hub-thead"><tr>'
-      +'<th>'+(_ads.agrupar==='marca'?'Marca':'Anúncio')+'</th>'+th('Gasto','gasto')+th('Fat. Ads','fatAds')+th('Fat. total','receita')
+      +'<th>'+(_ads.agrupar==='marca'?'Marca':'Anúncio')+'</th>'+th('Gasto','gasto')+(temComp?th('Δ Gasto','dGasto'):'')+th('Fat. Ads','fatAds')+th('Fat. total','receita')
       +th('ACOS','acos')+th('TACOS','tacos')+th('ROAS','roas')+th('Un. Ads','unAds')
       +th('Un. orgânicas','unOrg')+th('% empurrada','pctAds')+th('Conv.','convAds')+th('CPC','cpc')
       +'</tr></thead><tbody class="hub-tbody">'+corpo+'</tbody></table></div>'
-      +'<p class="fin-note">TACOS aparece contra o alvo do SKU quando existe. '
-      +(linhas.length>100?'Mostrando os 100 primeiros de '+linhas.length+'. ':'')
+      +'<p class="fin-note">TACOS aparece contra o alvo do SKU quando existe e fica âmbar acima dele (mesma tolerância da Dashboard). '
+      +(temComp?'A linha pequena compara com '+esc(c.comp.rot)+'; Δ Gasto é quanto o gasto mudou em reais. ':'')
+      +(parouFim.length?parouFim.length+' '+(_ads.agrupar==='marca'?'marca':'SKU')+(parouFim.length>1?'s':'')+' pararam de gastar (no fim da lista). ':'')
+      +(nTotal>100?'Mostrando os 100 primeiros de '+nTotal+'. ':'')
       +'Clique no cabeçalho para ordenar.</p>';
   }
 
@@ -11076,14 +11220,20 @@ window.finAbrirSku=function(chave){
     el.innerHTML='<div class="fin-loading"><div class="fin-spinner"></div> Lendo as campanhas…</div>';
     try{
       var j=adsJanela(_ads.chave,_ads.custom), ck=j.ini+'_'+j.fim;
-      var c=(!forcar && _ads.cache[ck]) ? _ads.cache[ck] : adsCalcular(await adsLer(j), j);
+      var c=(!forcar && _ads.cache[ck]) ? _ads.cache[ck] : null;
+      if(!c){
+        var d=await adsLer(j); c=adsCalcular(d, j);
+        try{ await adsComparar(c, d, j); }
+        catch(e){ console.warn('[Ads] comparativo', e); c.compErro=String(e&&e.message||e); }
+      }
       _ads.cache[ck]=c; _ads.dados=c;
       adsRenderAviso(c); adsRenderKpis(c); adsRenderGrafico(c); adsRenderTabela(c);
       var seloA=document.getElementById('ads-selo');
       if(seloA && typeof seloDado==='function') seloA.innerHTML=seloDado(c.snapDate,'anúncios');
       var sub=document.getElementById('ads-subtitle');
       if(sub) sub.textContent=j.rotulo+' · '+j.ini.split('-').reverse().join('/')
-        +(j.ini!==j.fim?' a '+j.fim.split('-').reverse().join('/'):'');
+        +(j.ini!==j.fim?' a '+j.fim.split('-').reverse().join('/'):'')
+        +(c.comp?' · comparado com '+c.comp.rot:'');
     }catch(err){
       console.error('[Ads]',err);
       el.innerHTML='<div class="fin-cascata"><p class="fin-note">Não consegui montar a tela de Ads. '
@@ -11093,6 +11243,7 @@ window.finAbrirSku=function(chave){
   };
 
   window._adsCalcular=adsCalcular;
+  window._adsComparar=adsComparar;
   window._adsPorMarca=adsPorMarca;
 })();
 </script>
@@ -15423,7 +15574,7 @@ i.afl-b-parcial{ border:1px dashed var(--brand); background:repeating-linear-gra
   var NOME_MES=['janeiro','fevereiro','março','abril','maio','junho','julho','agosto','setembro','outubro','novembro','dezembro'];
   var SEM=['domingo','segunda','terça','quarta','quinta','sexta','sábado'];
   var _t={ aberto:false, i:0, giro:null, tHoje:null, tMes:null, tMouse:null, lock:null,
-           hoje:null, mes:null, ritmo:null, ads:null, meta:null, mesAnt:null, lidoHoje:null, lidoMes:null, erro:null };
+           hoje:null, mes:null, ritmo:null, ads:null, meta:null, mesAnt:null, lidoHoje:null, lidoMes:null, erroHoje:null, erroMes:null, diaLido:null };
 
   function esc(t){ return String(t==null?'':t).replace(/[&<>"']/g,function(c){ return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]; }); }
   function ok(v){ return v!==null && v!==undefined && isFinite(v); }
@@ -15479,16 +15630,19 @@ i.afl-b-parcial{ border:1px dashed var(--brand); background:repeating-linear-gra
     try{
       var agora=new Date(), hoje=diaISO(agora);
       var r=await Promise.all([window._dashPeriodo('hoje', true), lerRitmo(), lerAds(hoje)]);
-      _t.hoje=r[0]; _t.ritmo=r[1]; _t.ads=r[2]; _t.lidoHoje=new Date(); _t.erro=null;
-    }catch(e){ console.warn('[Modo TV] hoje', e); _t.erro=String(e&&e.message||e); }
+      _t.hoje=r[0]; _t.ritmo=r[1]; _t.ads=r[2]; _t.lidoHoje=new Date(); _t.erroHoje=null;
+      // virou o dia (ou o mês): relê o mês e a meta na hora, sem esperar os 10 min
+      if(_t.diaLido && _t.diaLido!==hoje) releMes();
+      _t.diaLido=hoje;
+    }catch(e){ console.warn('[Modo TV] hoje', e); _t.erroHoje=String(e&&e.message||e); }
     pintar();
   }
   async function releMes(){
     try{
       var h=new Date(), mesIni=diaISO(new Date(h.getFullYear(), h.getMonth(), 1));
       var r=await Promise.all([window._dashPeriodo('mes', true), lerMeta(mesIni), lerMesAnterior(h.getDate()-1)]);
-      _t.mes=r[0]; _t.meta=r[1]; _t.mesAnt=r[2]; _t.lidoMes=new Date();
-    }catch(e){ console.warn('[Modo TV] mês', e); _t.erro=String(e&&e.message||e); }
+      _t.mes=r[0]; _t.meta=r[1]; _t.mesAnt=r[2]; _t.lidoMes=new Date(); _t.erroMes=null;
+    }catch(e){ console.warn('[Modo TV] mês', e); _t.erroMes=String(e&&e.message||e); }
     pintar();
   }
 
@@ -15566,10 +15720,13 @@ i.afl-b-parcial{ border:1px dashed var(--brand); background:repeating-linear-gra
     var H=_t.hoje; if(!H) return cab('Hoje')+'<div class="tv-vazio">Carregando…</div>';
     var t=H.tot, a=H.totA||null, mh=H.mesmaHora, cm=calcMes(), fr=fracaoDia(_t.ritmo), semAds=(mh&&mh.semAds)||!(t.ads>0);
     var proj = cm ? cm.projHoje : (fr&&fr.f>0.02 ? t.fat/fr.f : null);
-    var comp = mh ? 'vs ontem até '+mh.corte : 'vs ontem';
+    // Sem a foto de ontem nesta hora (ml_hoje_fotos), totA é o dia INTEIRO de ontem:
+    // comparar a manhã de hoje com ele daria "▼ 80%" toda manhã. Aí só mostra quanto ontem fechou.
+    var ontemDia = !mh && a ? a.fat : null; if(!mh) a=null;
+    var comp = mh ? 'comparado com ontem até '+mh.corte : 'sem a comparação com ontem nesta hora';
     var h=cab('Hoje', 'Mercado Livre · '+comp);
     h+='<div class="tv-hero"><div><span class="tv-kpi-l">Faturamento</span><div class="tv-grande">'+fR0(t.fat)+'</div>'
-      +'<div class="tv-hero-d">'+seta(a?varia(t.fat,a.fat):null)+' <small>'+(a?fR0(a.fat)+(mh?' ontem até '+mh.corte:' ontem (dia inteiro)'):'')+'</small></div></div>'
+      +'<div class="tv-hero-d">'+seta(a?varia(t.fat,a.fat):null)+' <small>'+(a?fR0(a.fat)+' ontem até '+mh.corte:(ontemDia!==null?'ontem fechou em '+fR0(ontemDia):''))+'</small></div></div>'
       +'<div class="tv-proj"><span class="tv-kpi-l">Projeção do dia</span><b>'+fRk(proj)+'</b>'
       +'<small>pelo ritmo dos últimos '+(fr?fr.n:DIAS_RITMO)+' dias: até agora eles tinham feito '+(fr?fP(fr.f,0):'—')+' do dia</small>'
       +(cm&&cm.metaDia?'<div class="tv-meta-l">Meta do dia '+fRk(cm.metaDia)+' · '+(proj>=cm.metaDia?'<span class="tv-bom">projeção bate a meta</span>':'<span class="tv-ruim">projeção '+fP(proj/cm.metaDia-1,0)+' da meta</span>')+'</div>'
@@ -15589,14 +15746,14 @@ i.afl-b-parcial{ border:1px dashed var(--brand); background:repeating-linear-gra
     var H=_t.hoje; if(!H) return cab('Top 5 de hoje')+'<div class="tv-vazio">Carregando…</div>';
     var L=(H.linhas||[]).slice().sort(function(a,b){ return b.receita-a.receita; }).slice(0,5);
     var max=L.length?L[0].receita:1, tot=H.tot.fat||0;
-    var h=cab('Top 5 de hoje', 'por faturamento · '+(tot?fP(L.reduce(function(s,o){ return s+o.receita; },0)/tot,0)+' do faturamento do dia':''));
+    var h=cab('Top 5 de hoje', 'por faturamento'+(H.mesmaHora?' · seta vs ontem até '+H.mesmaHora.corte:'')+' · '+(tot?fP(L.reduce(function(s,o){ return s+o.receita; },0)/tot,0)+' do faturamento do dia':''));
     if(!L.length) return h+'<div class="tv-vazio">Nenhuma venda hoje ainda.</div>';
     h+='<div class="tv-top">'+L.map(function(o,i){
-      var ant=o.ant&&o.ant.receita>0?varia(o.receita,o.ant.receita):null;
+      var temMh=!!H.mesmaHora, ant=temMh&&o.ant&&o.ant.receita>0?varia(o.receita,o.ant.receita):null;
       return '<div class="tv-top-l"><div class="tv-top-n">'+(i+1)+'</div>'
         +'<div class="tv-top-p"><div class="tv-top-sku">'+esc(o.sku)+'</div><div class="tv-top-tit">'+esc(o.titulo||'')+'</div>'
         +'<div class="tv-top-bar"><i style="width:'+(o.receita/max*100).toFixed(1)+'%"></i></div></div>'
-        +'<div class="tv-top-v"><b>'+fR0(o.receita)+'</b><small>'+fN(o.unidades)+' un. · '+(ant!==null?seta(ant):(o.ant?'':'<span class="tv-novo">não vendeu ontem até agora</span>'))+'</small></div>'
+        +'<div class="tv-top-v"><b>'+fR0(o.receita)+'</b><small>'+fN(o.unidades)+' un. · '+(ant!==null?seta(ant):(temMh&&!(o.ant&&o.ant.receita>0)?'<span class="tv-novo">não vendeu ontem até agora</span>':''))+'</small></div>'
         +'<div class="tv-top-mc"><b>'+(ok(o.mcPct)?fP(o.mcPct):'—')+'</b><small>M.C. · MPA <span class="'+(ok(o.mpaPct)&&o.mpaPct<0?'tv-ruim':'')+'">'+(ok(o.mpaPct)?fP(o.mpaPct):'—')+'</span></small></div></div>';
     }).join('')+'</div>';
     return h;
@@ -15647,7 +15804,7 @@ i.afl-b-parcial{ border:1px dashed var(--brand); background:repeating-linear-gra
   function acima(o){ try{ return typeof ledRegraAdsAcima==='function' && !!ledRegraAdsAcima(o); }catch(e){ return false; } }
   function telaAds(){
     var H=_t.hoje, A=_t.ads; if(!H||!A) return cab('Ads hoje')+'<div class="tv-vazio">Carregando…</div>';
-    var t=H.tot, a=H.totA||null, mh=H.mesmaHora, i2=H.i2sku||{};
+    var t=H.tot, mh=H.mesmaHora, a=mh?(H.totA||null):null, i2=H.i2sku||{};
     var gasto=0, vend=0, cliq=0, porSku={};
     A.forEach(function(r){ var g=Number(r.gasto)||0, v=Number(r.vendas_atribuidas)||0; gasto+=g; vend+=v; cliq+=Number(r.cliques)||0;
       var k=i2[r.item_id]||('item:'+r.item_id), o=porSku[k]||(porSku[k]={sku:k, gasto:0, vend:0}); o.gasto+=g; o.vend+=v; });
@@ -15683,7 +15840,9 @@ i.afl-b-parcial{ border:1px dashed var(--brand); background:repeating-linear-gra
     });
     var rod=document.getElementById('tv-rod');
     if(rod) rod.innerHTML='<div class="tv-pontos">'+TELAS.map(function(k,i){ return '<i class="'+(i===_t.i?'on':'')+'"></i>'; }).join('')+'</div>'
-      +'<div class="tv-lido">'+(_t.erro?'<span class="tv-ruim">⚠ sem atualizar: '+esc(_t.erro).slice(0,80)+'</span> · ':'')+(_t.lidoHoje?'atualizado às '+hhmm(_t.lidoHoje):'lendo…')+'</div>';
+      +'<div class="tv-lido">'+(function(){ var e=_t.erroHoje||_t.erroMes, velho=_t.lidoHoje && (Date.now()-_t.lidoHoje)>10*60000;
+        return (e||velho?'<span class="tv-ruim">⚠ '+(velho?'dados de '+hhmm(_t.lidoHoje)+' — sem atualizar':'sem atualizar')+(e?': '+esc(e).slice(0,70):'')+'</span> · ':''); })()
+      +(_t.lidoHoje?'atualizado às '+hhmm(_t.lidoHoje):'lendo…')+'</div>';
   }
   function mostrar(i){
     _t.i=(i+TELAS.length)%TELAS.length;
@@ -15840,6 +15999,12 @@ body.tv-on{ overflow:hidden; }
 .tv-l-pj::before{ background:repeating-linear-gradient(90deg,#5BD38A 0 4px,transparent 4px 8px); }
 #dash-tv-btn{ cursor:pointer; white-space:nowrap; }
 @media (max-width:768px){ #dash-tv-btn{ display:none; } }
+</style>
+<style id="adscomp-css">
+.ads-comp{ line-height:1.35; }
+.ads-antes{ color:var(--slate-400); font-family:var(--mono); font-size:11px; }
+.ads-comp-rot{ margin-top:8px; font-size:11.5px; color:var(--slate-500); }
+#ads-tabela td:not(:first-child){ white-space:nowrap; }
 </style>
 <style id="cup-css">
 
