@@ -15676,6 +15676,13 @@ var HubMC=(function(){
   function esc(t){ return String(t==null?'':t).replace(/[&<>"']/g,function(c){ return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]; }); }
   function n(v){ return (v===null||v===undefined||v===''||!isFinite(Number(v))) ? null : Number(v); }
   function fR(v){ return n(v)===null ? '—' : 'R$ '+Number(v).toLocaleString('pt-BR',{minimumFractionDigits:2,maximumFractionDigits:2}); }
+  /* Preço flexível (21/12): a API e o painel do ML às vezes discordam do rebate.
+     rebate_rs é o MENOR (é o que entra nas contas); rebate_max, o maior. */
+  function temFaixa(x){ return !!(x && x.flex && n(x.rebate_max)!==null && x.rebate_max > (x.rebate_rs||0)+0.005); }
+  function fReb(x, curto){
+    if(!temFaixa(x)) return fR(x.rebate_rs);
+    return fR(x.rebate_rs)+' a '+fR(x.rebate_max)+(curto?'':' <span class="prm-flex" title="Oferta de preço flexível: a API do Mercado Livre e o painel mostram valores diferentes de rebate. As contas (vale a pena, M.C.) usam o menor. Confira no painel antes de aceitar.">preço flexível · confira no painel</span>');
+  }
   function fR0(v){ return n(v)===null ? '—' : 'R$ '+Math.round(Number(v)).toLocaleString('pt-BR'); }
   function fP(v,c){ return n(v)===null ? '—' : Number(v).toFixed(c===undefined?1:c).replace('.',',')+'%'; }
   function fN(v){ return (Number(v)||0).toLocaleString('pt-BR'); }
@@ -15705,7 +15712,7 @@ var HubMC=(function(){
     return (anuncios||[]).map(function(a){
       var L=(por[a.item_id]||[]).map(function(o){
         var preco=n(o.preco);
-        return Object.assign({}, o, { preco:preco, meli_pct:n(o.meli_pct)||0, seller_pct:n(o.seller_pct), rebate_rs:n(o.rebate_rs)||0, seu_rs:n(o.seu_rs)||0,
+        return Object.assign({}, o, { preco:preco, meli_pct:n(o.meli_pct)||0, seller_pct:n(o.seller_pct), rebate_rs:n(o.rebate_rs)||0, rebate_max:n(o.rebate_max), flex:o.flex===true||o.flex==='true', seu_rs:n(o.seu_rs)||0,
           recebe:n(o.recebe), dif_recebe:n(o.dif_recebe), dif_preco:n(o.dif_preco), preco_original:n(o.preco_original),
           defineP: !o.so_pix && preco>0, fimEf: o.fim || (o.promotion_id && fimDe && !o.programada ? fimDe[o.promotion_id] : null) || null });
       });
@@ -16006,7 +16013,7 @@ var HubMC=(function(){
               var o=p[0], x=p[1];
               return '<div class="prm-prog-l"><span class="prm-sku">'+esc(o.sku||o.item_id)+'</span><span class="prm-sub">'+esc(o.titulo)+'</span>'
                 +'<span class="prm-num"><b>'+fR(x.preco)+'</b><small>'+(o.ativa?'hoje '+fR(o.ativa.preco):'preço')+'</small></span>'
-                +'<span class="prm-num"><b class="prm-pos">'+fR(x.rebate_rs)+'</b><small>ML banca ('+fP(x.meli_pct)+')</small></span>'
+                +'<span class="prm-num"><b class="prm-pos">'+fReb(x,true)+'</b><small>ML banca ('+fP(x.meli_pct)+')'+(temFaixa(x)?' · preço flexível':'')+'</small></span>'
                 +'<span class="prm-num"><b>'+fR(x.recebe)+'</b><small>'+(x.dif_recebe!==null?'vs hoje '+fDif(x.dif_recebe):'você recebe')+'</small></span>'
                 +'<span class="prm-num">'+mcCel(x.mc, o.mcHub)+'<small>M.C.</small></span>'
                 +'</div>';
@@ -16035,7 +16042,7 @@ var HubMC=(function(){
         +'<div class="prm-card-nome">'+esc(x.nome)+(validade(x)?' · '+esc(validade(x)):'')+'</div>'
         +'<table class="prm-ab"><thead><tr><th></th><th>Hoje</th><th>Com a oferta</th></tr></thead><tbody>'
           +lin('Preço', A?fR(A.preco):fR(o.preco_cheio), fR(x.preco), x.dif_preco<-0.005?'prm-pos':'')
-          +lin('ML banca', A?fR(A.rebate_rs):'R$ 0,00', fR(x.rebate_rs)+' <small>'+fP(x.meli_pct)+'</small>', 'prm-pos')
+          +lin('ML banca', A?fR(A.rebate_rs):'R$ 0,00', fReb(x)+' <small>'+fP(x.meli_pct)+'</small>', 'prm-pos')
           +lin('Você recebe', fR(A?A.recebe:o.preco_cheio), fR(x.recebe)+' <small>'+fDif(x.dif_recebe)+'</small>', n(x.dif_recebe)!==null&&x.dif_recebe<-0.005?'prm-neg':'prm-pos')
           +lin('M.C.', mcCel(o.mcHoje,o.mcHub), mcCel(x.mc,o.mcHub)+(x.quedaMc!==null?' <small>'+fPP(-x.quedaMc)+'</small>':''), x.quedaMc!==null&&x.quedaMc<-0.05?'prm-pos':'')
           +(x.mcRs!==null?lin('M.C. por venda', fR(x.mcRsHoje), fR(x.mcRs)+' <small>'+fDif(x.difMcRs)+'</small>', x.difMcRs<-0.005?'prm-neg':'prm-pos'):'')
@@ -16066,7 +16073,7 @@ var HubMC=(function(){
           +'<div class="prm-card-nome prm-cinza">Hoje: '+esc(At.nome)+(o.rebate>0?' (rebate '+fR(o.rebate)+')':' (sem rebate)')+'</div>'
           +'<table class="prm-ab"><thead><tr><th></th><th>Hoje</th><th>Com a oferta</th></tr></thead><tbody>'
             +lin('Preço', fR(At.preco), fR(x.preco)+' <small>'+fDif(x.dif_preco)+'</small>', 'prm-pos')
-            +lin('ML banca', fR(o.rebate||0), fR(x.rebate_rs)+' <small>'+fP(x.meli_pct)+'</small>', 'prm-pos')
+            +lin('ML banca', fR(o.rebate||0), fReb(x)+' <small>'+fP(x.meli_pct)+'</small>', 'prm-pos')
             +lin('Você recebe', fR(At.recebe!==null?At.recebe:At.preco), fR(x.recebe)+' <small>'+fDif(x.dif_recebe)+'</small>', x.dif_recebe<0?'prm-neg':'prm-pos')
             +lin('M.C.', mcCel(o.mcPromo,o.mcHub), mcCel(x.mc,o.mcHub)+' <small>'+fPP(-x.quedaMc)+'</small>')
             +lin('M.C. por venda', fR(x.mcRsHoje), fR(x.mcRs)+' <small>'+fDif(x.difMcRs)+'</small>', x.difMcRs<-0.005?'prm-neg':'prm-pos')
@@ -16099,7 +16106,7 @@ var HubMC=(function(){
         +'<td data-rot="Preço cheio" class="prm-r">'+fR(o.preco_cheio)+'<small>M.C. '+(o.mcHoje!==null?fP(o.mcHoje):'—')+'</small></td>'
         +'<td data-rot="Vendas/dia" class="prm-r">'+(o.vendaDia>0?'<b>'+o.vendaDia.toFixed(1).replace('.',',')+'</b>':'<span class="prm-cinza">0</span>')+'<small>estoque '+(o.estoque!==null&&o.estoque!==undefined?fN(o.estoque):'—')+'</small></td>'
         +'<td data-rot="Oferta para entrar" class="prm-c-of">'+(x
-          ? '<b>'+esc(x.nome)+'</b><div class="prm-tipo">'+fR(x.preco)+' · −'+fP(100*x.descExtra,0)+' · ML banca '+fR(x.rebate_rs)+' · M.C. '+mcCel(x.mc,o.mcHub)+(x.quedaMc!==null?' ('+fPP(-x.quedaMc)+')':'')+'</div>'+(o.ofertas.length>1?'<div class="prm-tipo">+'+(o.ofertas.length-1)+' outra(s) na gaveta</div>':'')
+          ? '<b>'+esc(x.nome)+'</b><div class="prm-tipo">'+fR(x.preco)+' · −'+fP(100*x.descExtra,0)+' · ML banca '+fReb(x,true)+' · M.C. '+mcCel(x.mc,o.mcHub)+(x.quedaMc!==null?' ('+fPP(-x.quedaMc)+')':'')+'</div>'+(o.ofertas.length>1?'<div class="prm-tipo">+'+(o.ofertas.length-1)+' outra(s) na gaveta</div>':'')
           : '<span class="prm-neg">nenhuma oferta do ML</span><div class="prm-tipo">crie um desconto próprio no Mercado Livre</div>')+'</td>'
         +'<td class="prm-r prm-c-link">'+btnLink(o.item_id)+'</td></tr>';
     }
@@ -16152,7 +16159,7 @@ var HubMC=(function(){
               +'<div class="prm-tipo">'+(o.ativa?'hoje: '+esc(o.ativa.nome)+(o.rebate>0?' (rebate '+fR(o.rebate)+')':' (sem rebate)'):'<span class="prm-neg">hoje: sem promoção</span>')+'</div></td>'
             +'<td data-rot="Oferta" class="prm-c-of"><b>'+esc(x.nome)+'</b>'+tag+'<div class="prm-tipo">'+esc(TIPO[x.tipo]||x.tipo)+(validade(x)?' · '+esc(validade(x)):'')+'</div></td>'
             +'<td data-rot="Preço" class="prm-r">'+fR(x.preco)+'<small>'+(x.descExtra!==null&&Math.abs(x.descExtra)<0.0005?'mesmo preço de hoje':fR(o.precoHoje)+(x.descExtra!==null?' · '+(x.descExtra>=0?'−':'+')+fP(100*Math.abs(x.descExtra),1):''))+'</small></td>'
-            +'<td data-rot="ML banca" class="prm-r"><b class="prm-pos">'+fR(x.rebate_rs)+'</b><small>'+fP(x.meli_pct)+' · menos tarifa</small></td>'
+            +'<td data-rot="ML banca" class="prm-r"><b class="prm-pos">'+fReb(x,true)+'</b><small>'+fP(x.meli_pct)+' · menos tarifa'+(temFaixa(x)?' · <span class="prm-flex" title="A API do ML e o painel mostram valores diferentes; as contas usam o menor.">preço flexível · confira no painel</span>':'')+'</small></td>'
             +'<td data-rot="M.C." class="prm-r">'+mcCel(x.mc,o.mcHub)+'<small>'+(o.mcHoje!==null?fP(o.mcHoje)+' hoje · '+fPP(x.quedaMc===null?null:-x.quedaMc):'sem M.C. de hoje')+'</small></td>'
             +'<td data-rot="M.C. por venda" class="prm-r">'+(x.mcRs!==null?fR(x.mcRs)+'<small class="'+(x.difMcRs<-0.005?'prm-neg':'prm-pos')+'">'+fDif(x.difMcRs)+'</small>':'<span class="prm-cinza">—</span>')+'</td>'
             +'<td data-rot="Vendas/dia" class="prm-r">'+(o.vendaDia>0?o.vendaDia.toFixed(1).replace('.',','):'<span class="prm-cinza">0</span>')+'</td>'
@@ -16335,7 +16342,7 @@ var HubMC=(function(){
             +'<div class="prm-tipo">'+esc(TIPO[x.tipo]||x.tipo)+(eA?' · a que o comprador vê':'')+(x.so_pix?' · só no Pix':'')+(validade(x)?' · '+esc(validade(x)):'')+'</div>'
             +(x.motivo?'<div class="prm-motivo">'+esc(x.motivo)+'</div>':'')+'</div>'
           +'<div class="prm-of-n"><span><small>Preço</small>'+(x.preco?fR(x.preco):(x.so_pix?'no Pix':'—'))+'</span>'
-          +'<span><small>ML banca</small><b class="prm-pos">'+(x.meli_pct>0?fR(x.rebate_rs):'—')+'</b></span>'
+          +'<span><small>ML banca</small><b class="prm-pos">'+(x.meli_pct>0?fReb(x):'—')+'</b></span>'
           +'<span><small>Você banca</small>'+(x.seu_rs?fR(x.seu_rs):(x.so_pix&&!(x.seller_pct>0)?'nada':'—'))+'</span>'
           +'<span><small>Você recebe</small>'+(x.recebe!==null?fR(x.recebe):'—')+(x.dif_recebe!==null&&!eA?'<em class="'+(x.dif_recebe>=0?'prm-pos':'prm-neg')+'">'+fDif(x.dif_recebe)+'</em>':'')+'</span>'
           +'<span><small>M.C.</small>'+mcCel(x.mc,o.mcHub)+'</span>'
@@ -16806,6 +16813,9 @@ var HubMC=(function(){
   .prm-tab tr.prm-linha.prm-sem-promo{ border-left:3px solid var(--coral-500) !important; }
 }
 .prm-chip-sobe{ background:var(--green-50); color:var(--green-600); font-weight:600; }
+
+/* preço flexível (21/12): faixa de rebate, confira no painel */
+.prm-flex{ display:inline-block; font-size:10.5px; font-weight:600; color:var(--amber-600); background:rgba(245,158,11,.12); padding:1px 6px; border-radius:8px; margin-left:4px; white-space:nowrap; cursor:help; }
 </style>
 
 <script>
