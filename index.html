@@ -1292,6 +1292,10 @@ td[contenteditable]:focus::after { display:none; }
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="12" y1="1" x2="12" y2="23"/><path d="M17 5H9.5a3.5 3.5 0 000 7h5a3.5 3.5 0 010 7H6"/></svg>
         Análise
       <span class="nav-led" data-led="financeiro"></span></button>
+      <button class="nav-item" data-nav-key="mapa" data-nav-label="Mapa" onclick="goMapa()">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="1 6 1 22 8 18 16 22 23 18 23 2 16 6 8 2 1 6"/><line x1="8" y1="2" x2="8" y2="18"/><line x1="16" y1="6" x2="16" y2="22"/></svg>
+        Mapa
+      <span class="nav-led" data-led="mapa"></span></button>
       <button class="nav-item" data-nav-key="ads" onclick="go('ads',this);initAdsOnce()" data-nav-label="Ads">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 11l18-8v18L3 13z"/><path d="M11.6 16.8a3 3 0 11-5.8-1.6"/></svg>
         Ads
@@ -1500,7 +1504,64 @@ td[contenteditable]:focus::after { display:none; }
       </div>
     </div><!-- /page-promo -->
 
-    <!-- OPERACAO hub (Vendas + Produtos) -->
+        <!-- ═══ MAPA DE VENDAS + DIFAL (21/12/2026) — ml_envios_uf via ml_mapa_uf ═══ -->
+    <div class="page" id="page-mapa">
+      <div class="pg-head">
+        <div>
+          <div class="page-title">Mapa de vendas</div>
+          <div class="page-subtitle" id="mapa-sub">Para onde você vende e quanto vai em DIFAL</div>
+        </div>
+        <div class="mp-ctl">
+          <select class="perf-select" id="mapa-periodo" onchange="mapaPeriodo(this.value)">
+            <option value="hoje">Hoje</option>
+            <option value="ontem">Ontem</option>
+            <option value="7d">Últimos 7 dias</option>
+            <option value="30d">Últimos 30 dias</option>
+            <option value="mes" selected>Esse mês</option>
+            <option value="mes_passado">Mês passado</option>
+            <option value="custom">Personalizado</option>
+          </select>
+          <div id="mapa-custom">
+            <input type="date" id="mapa-de" onchange="mapaPeriodo('custom')">
+            <span style="color:var(--text-3);font-size:12px">até</span>
+            <input type="date" id="mapa-ate" onchange="mapaPeriodo('custom')">
+          </div>
+          <select class="perf-select" id="mapa-marca" onchange="mapaMarca(this.value)"><option value="todas">Todas as marcas</option></select>
+          <button class="perf-select" style="cursor:pointer" title="Reler do banco" onclick="mapaRecarregar()">&#8635;</button>
+        </div>
+      </div>
+      <div id="mapa-aviso"></div>
+      <div id="mapa-kpis"></div>
+      <div class="mp-grid">
+        <div class="mp-card mp-card-map">
+          <div class="mp-card-h">
+            <h3>Brasil por estado</h3>
+            <div class="mp-seg" id="mapa-met">
+              <button data-m="fat" class="on" onclick="mapaMetrica('fat')">Faturamento</button>
+              <button data-m="ped" onclick="mapaMetrica('ped')">Pedidos</button>
+              <button data-m="difal" onclick="mapaMetrica('difal')">DIFAL</button>
+              <button data-m="difalPct" onclick="mapaMetrica('difalPct')">DIFAL %</button>
+            </div>
+          </div>
+          <div id="mapa-svg"></div>
+          <div id="mapa-leg"></div>
+          <span class="mp-credito">mapa: svg-maps (CC BY 4.0)</span>
+        </div>
+        <div class="mp-card" id="mapa-det"></div>
+      </div>
+      <div class="sec-title">Por estado</div>
+      <div id="mapa-tab"></div>
+      <div class="sec-title">DIFAL por SKU <span class="sec-hint">os 20 que mais pagam</span></div>
+      <div id="mapa-skus"></div>
+      <div class="sec-title">De onde saem as vendas <span class="sec-hint">armazém de origem de cada envio</span></div>
+      <div id="mapa-orig"></div>
+      <details id="mapa-regras-box">
+        <summary>Regras de DIFAL por estado (editáveis)</summary>
+        <div id="mapa-regras"></div>
+      </details>
+    </div>
+
+<!-- OPERACAO hub (Vendas + Produtos) -->
     <div class="page" id="page-performance">
       <div class="pg-head">
         <div>
@@ -9579,7 +9640,26 @@ window.finAbrirSku=function(chave){
       +(chave?' onclick="dashVerMetrica(\''+chave+'\')" title="Ver no gráfico de evolução"':'')+'>'
       +'<div class="kpi-l">'+rotulo+'</div>'
       +'<div class="kpi-v">'+vCartao(valor)+'</div>'
-      +'<div class="kpi-d">'+(sub||'')+'</div></div>';
+      +'<div class="kpi-d">'+(sub||'')+'</div>'+sparkKpi(chave)+'</div>';
+  }
+  /* Minigráfico do cartão (21/12): a razão dia a dia no período (M.C., MPA,
+     TACOS). Dia sem base (sem receita linkada ou sem venda) fica de fora; hoje,
+     ainda aberto, também. */
+  function sparkKpi(chave){
+    if(['mcPct','mpaPct','tacos'].indexOf(chave)<0 || !_dash.dados || !_dash.dados.serie) return '';
+    var hj=diaISO(new Date());
+    var S=_dash.dados.serie.filter(function(x){ return x.data!==hj && x[chave]!==null && x[chave]!==undefined && isFinite(x[chave]); });
+    if(S.length<3) return '';
+    var v=S.map(function(x){ return x[chave]; }), mn=Math.min.apply(null,v), mx=Math.max.apply(null,v);
+    if(mx-mn<1e-9){ mx+=0.005; mn-=0.005; }
+    var W=200, H=40, pad=(mx-mn)*0.15; mn-=pad; mx+=pad;
+    var pts=v.map(function(y,i){ return (i/(v.length-1)*W).toFixed(1)+','+(H-(y-mn)/(mx-mn)*H).toFixed(1); });
+    var area='M'+pts[0]+' L'+pts.join(' L')+' L'+W+','+H+' L0,'+H+' Z', id='olKs'+chave;
+    var u=pts[pts.length-1].split(',');
+    return '<div class="kpi-spark" aria-hidden="true"><svg viewBox="0 0 '+W+' '+H+'" preserveAspectRatio="none">'
+      +'<defs><linearGradient id="'+id+'" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#2C7BD4" stop-opacity=".30"/><stop offset="1" stop-color="#2C7BD4" stop-opacity="0"/></linearGradient></defs>'
+      +'<path d="'+area+'" fill="url(#'+id+')"/><polyline points="'+pts.join(' ')+'" class="kpi-spark-l"/></svg>'
+      +'<i style="left:'+(u[0]/W*100).toFixed(2)+'%;top:'+(u[1]/H*100).toFixed(2)+'%"></i></div>';
   }
 
   window.dashVerMetrica=function(chave){
@@ -19552,6 +19632,7 @@ svg text[font-family="var(--mono)"]{ font-family:var(--font) !important; }
     {k:'ads', rot:'Ads', tecla:'A'},
     {k:'promo', rot:'Promoções', tecla:'P'},
     {k:'performance', rot:'Catálogo', tecla:'C'},
+    {k:'mapa', rot:'Mapa de vendas', tecla:'M'},
     {k:'agenda', rot:'Agenda', tecla:'E'}
   ];
   var PERIODOS=[['hoje','Hoje'],['ontem','Ontem'],['7d','Últimos 7 dias'],['30d','Últimos 30 dias'],['mes','Esse mês'],['mes_passado','Mês passado']];
@@ -19732,6 +19813,504 @@ svg text[font-family="var(--mono)"]{ font-family:var(--font) !important; }
 
 </script>
 
+<style id="mapa-css">
+/* ═══ MAPA DE VENDAS + DIFAL (21/12/2026) ═══ */
+#page-mapa .pg-head .mp-ctl{ display:flex; gap:8px; align-items:center; flex-wrap:wrap; }
+#mapa-custom{ display:none; align-items:center; gap:6px; }
+.mp-seg{ display:inline-flex; padding:3px; gap:2px; border:1px solid var(--line-strong); border-radius:999px; background:var(--card); }
+.mp-seg button{ font-family:var(--font); font-size:12.5px; font-weight:500; color:var(--text-3); background:none; border:0; padding:6px 12px; border-radius:999px; cursor:pointer; white-space:nowrap; }
+.mp-seg button:hover{ color:var(--text); }
+.mp-seg button.on{ background:var(--brand-tint); color:var(--text); box-shadow:inset 0 0 0 1px rgba(91,164,236,.45); }
+
+.mp-banner{ margin:0 0 16px; padding:10px 14px; border-radius:12px; font-size:12.5px; line-height:1.5; color:var(--text-2);
+  background:var(--brand-tint); border:1px solid rgba(91,164,236,.3); }
+
+#mapa-kpis{ display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:16px; margin-bottom:16px; }
+.mp-kpi{ position:relative; overflow:hidden; padding:20px; border-radius:14px; background:var(--card); border:1px solid var(--line);
+  display:flex; flex-direction:column; gap:6px; min-width:0; }
+.mp-kpi::before{ content:""; position:absolute; inset:0 0 auto 0; height:1px; background:linear-gradient(90deg,transparent,rgba(255,255,255,.08),transparent); }
+.mp-kpi span{ font-size:11px; font-weight:500; letter-spacing:.06em; text-transform:uppercase; color:var(--text-3); }
+.mp-kpi b{ font-size:clamp(22px,2vw,28px); font-weight:500; letter-spacing:-.03em; color:var(--text); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.mp-kpi small{ font-size:12px; color:var(--text-3); line-height:1.4; }
+.mp-kpi-difal{ background:radial-gradient(120% 90% at 100% 0%, rgba(230,180,80,.12), transparent 60%) var(--card); border-color:rgba(230,180,80,.28); }
+.mp-kpi-difal b{ color:var(--amber); }
+
+.mp-grid{ display:grid; grid-template-columns:minmax(0,1.55fr) minmax(300px,1fr); gap:16px; align-items:stretch; }
+.mp-card{ position:relative; border-radius:18px; background:var(--card); border:1px solid var(--line); padding:20px; min-width:0; }
+.mp-card-map{ overflow:hidden; background:
+  radial-gradient(60% 55% at 62% 48%, rgba(44,123,212,.16), transparent 70%),
+  radial-gradient(40% 40% at 20% 15%, rgba(91,164,236,.06), transparent 70%), var(--card); }
+.mp-card-h{ display:flex; justify-content:space-between; align-items:center; gap:12px; flex-wrap:wrap; margin-bottom:8px; position:relative; z-index:2; }
+.mp-card-h h3, .mp-det-h h3{ margin:0; font-size:15px; font-weight:600; letter-spacing:-.01em; color:var(--text); }
+#mapa-svg{ position:relative; width:100%; max-width:640px; margin:0 auto; aspect-ratio:613/639; }
+#mapa-svg svg{ position:absolute; inset:0; width:100%; height:100%; overflow:visible; }
+.mp-uf{ stroke:#0A0C0F; stroke-width:.9; cursor:pointer; transition:filter .18s var(--ol-ease), opacity .18s; }
+.mp-uf:hover{ filter:brightness(1.25) drop-shadow(0 0 6px rgba(91,164,236,.55)); }
+.mp-uf.on{ stroke:#CFE5FB; stroke-width:1.6; filter:brightness(1.2) drop-shadow(0 0 10px rgba(91,164,236,.8)); }
+#mapa-rot{ position:absolute; inset:0; pointer-events:none; }
+.mp-rot{ position:absolute; transform:translate(-50%,-50%); text-align:center; line-height:1.15; white-space:nowrap; text-shadow:0 1px 3px rgba(0,0,0,.8); }
+.mp-rot b{ display:block; font-size:11px; font-weight:600; color:#F4F6F8; letter-spacing:.02em; }
+.mp-rot span{ display:block; font-size:10px; color:rgba(236,239,242,.78); font-variant-numeric:tabular-nums; }
+.mp-rot.peq b{ font-size:9px; opacity:.85; }
+.mp-tip{ display:none; position:absolute; z-index:5; min-width:200px; padding:10px 12px; border-radius:10px; pointer-events:none;
+  background:rgba(17,20,24,.96); border:1px solid var(--line-strong); box-shadow:0 12px 32px rgba(0,0,0,.5); font-size:12px; color:var(--text-2); }
+.mp-tip b{ display:block; color:var(--text); font-size:13px; margin-bottom:6px; } .mp-tip b i{ font-style:normal; color:var(--text-3); font-weight:500; }
+.mp-tip div{ display:flex; justify-content:space-between; gap:16px; padding:2px 0; color:var(--text); font-variant-numeric:tabular-nums; }
+.mp-tip div span{ color:var(--text-3); }
+.mp-tip small{ display:block; margin-top:6px; color:var(--text-3); }
+#mapa-leg{ display:flex; align-items:center; gap:8px; flex-wrap:wrap; font-size:11.5px; color:var(--text-3); margin-top:8px; }
+#mapa-leg i{ display:block; width:140px; height:6px; border-radius:3px; }
+#mapa-leg em{ font-style:normal; display:inline-flex; align-items:center; gap:6px; margin-left:12px; }
+.mp-hach{ display:inline-block; width:12px; height:12px; border-radius:3px; background:repeating-linear-gradient(45deg,#141A21 0 3px,#2E3A46 3px 5px); }
+.mp-credito{ position:absolute; right:14px; bottom:10px; font-size:10px; color:var(--text-3); opacity:.6; }
+
+.mp-det-h{ display:flex; justify-content:space-between; align-items:flex-start; gap:12px; margin-bottom:14px; }
+.mp-eyebrow{ font-size:11px; font-weight:500; letter-spacing:.06em; text-transform:uppercase; color:var(--brand-ink); }
+.mp-x{ background:none; border:1px solid var(--line-strong); color:var(--text-2); border-radius:8px; width:28px; height:28px; cursor:pointer; }
+.mp-x:hover{ color:var(--text); background:var(--raise); }
+.mp-bars{ display:flex; flex-direction:column; gap:6px; }
+.mp-bar{ position:relative; display:grid; grid-template-columns:34px 1fr auto; gap:10px; align-items:center; padding:9px 12px; border-radius:10px;
+  background:var(--raise); border:1px solid transparent; color:var(--text-2); font-family:var(--font); font-size:13px; text-align:left; cursor:pointer; overflow:hidden; }
+.mp-bar:hover{ border-color:var(--line-strong); color:var(--text); }
+.mp-bar i{ position:absolute; left:0; bottom:0; height:2px; background:linear-gradient(90deg,var(--brand),var(--brand-ink)); box-shadow:0 0 8px rgba(91,164,236,.6); }
+.mp-bar-uf{ font-weight:600; color:var(--text); font-size:12px; }
+.mp-bar-v{ font-variant-numeric:tabular-nums; color:var(--text); font-weight:500; }
+.mp-hint{ font-size:12px; color:var(--text-3); margin:12px 0 0; }
+.mp-det-kpis{ display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:8px; }
+.mp-det-kpis > div{ padding:12px; border-radius:12px; background:var(--raise); display:flex; flex-direction:column; gap:4px; min-width:0; }
+.mp-det-kpis span{ font-size:10.5px; letter-spacing:.06em; text-transform:uppercase; color:var(--text-3); }
+.mp-det-kpis b{ font-size:17px; font-weight:500; color:var(--text); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.mp-det-kpis small{ font-size:11.5px; color:var(--text-3); }
+.mp-det-kpis .mp-dd{ background:var(--amber-tint); box-shadow:inset 0 0 0 1px rgba(230,180,80,.25); } .mp-det-kpis .mp-dd b{ color:var(--amber); }
+.mp-regra{ margin-top:8px; font-size:11.5px; color:var(--text-3); }
+.mp-sub{ margin:18px 0 8px; font-size:12px; font-weight:600; color:var(--text-2); }
+.mp-lista{ display:flex; flex-direction:column; }
+.mp-li{ display:flex; justify-content:space-between; gap:12px; padding:8px 0; border-bottom:1px solid var(--line); font-size:13px; color:var(--text); }
+.mp-li:last-child{ border-bottom:0; }
+.mp-li > div:first-child{ min-width:0; }
+.mp-li small{ display:block; font-size:11.5px; color:var(--text-3); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; max-width:260px; }
+.mp-li code{ font-size:12px; }
+.mp-li-v{ text-align:right; flex:none; } .mp-li-v b{ font-weight:500; font-variant-numeric:tabular-nums; }
+
+.mp-table td{ white-space:nowrap; font-variant-numeric:tabular-nums; }
+.mp-tuf{ display:inline-block; min-width:26px; font-size:11.5px; color:var(--brand-ink); font-weight:600; }
+.mp-mut{ color:var(--text-3); font-size:11.5px; }
+.mp-alto{ color:var(--amber); font-weight:600; }
+.mp-tr-on td{ background:var(--brand-tint) !important; }
+.mp-pbar{ display:inline-block; width:56px; height:4px; border-radius:2px; background:var(--raise); margin-right:8px; vertical-align:middle; overflow:hidden; }
+.mp-pbar i{ display:block; height:100%; background:var(--brand-ink); }
+.mp-ord{ color:var(--text-3); } .mp-ord.on{ color:var(--text); }
+.mp-tit{ font-size:11.5px; color:var(--text-3); max-width:340px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.mp-marca{ font-size:11.5px; color:var(--brand-ink); }
+.mp-orig{ display:grid; grid-template-columns:repeat(auto-fill,minmax(300px,1fr)); gap:8px; }
+.mp-orig-i{ display:flex; justify-content:space-between; gap:12px; padding:12px 14px; border-radius:12px; background:var(--card); border:1px solid var(--line); font-size:13px; color:var(--text); }
+.mp-orig-v{ text-align:right; flex:none; } .mp-orig-v b{ font-weight:500; } .mp-orig-v small{ display:block; font-size:11.5px; color:var(--text-3); }
+.mp-aviso{ margin-top:10px !important; padding:10px 12px; border-radius:10px; background:var(--amber-tint); color:var(--text-2) !important; }
+#mapa-regras-box summary{ cursor:pointer; font-size:13px; color:var(--brand-ink); margin:24px 0 12px; }
+.mp-cfg{ font-size:13px; color:var(--text-2); margin-bottom:12px; display:flex; align-items:center; gap:8px; flex-wrap:wrap; }
+.mp-cfg input{ width:52px; }
+.mp-regras input{ width:72px; } .mp-regras select{ min-width:90px; }
+.mp-regras-pe{ display:flex; align-items:center; gap:12px; margin-top:12px; }
+.mp-salvar{ cursor:pointer; background:var(--brand-strong) !important; color:#fff !important; border-color:var(--brand-strong) !important; }
+
+@media (max-width:1100px){ #mapa-kpis{ grid-template-columns:repeat(2,minmax(0,1fr)); } }
+@media (max-width:980px){ .mp-grid{ grid-template-columns:1fr; } }
+@media (max-width:768px){
+  #mapa-kpis{ gap:8px; } .mp-kpi{ padding:14px; } .mp-kpi b{ font-size:20px; }
+  .mp-card{ padding:14px; border-radius:14px; }
+  .mp-seg{ overflow-x:auto; max-width:100%; }
+  .mp-rot span{ display:none; } .mp-rot b{ font-size:9px; }
+  .mp-det-kpis{ grid-template-columns:1fr 1fr; }
+}
+@media (prefers-reduced-motion: reduce){ .mp-uf{ transition:none; } }
+</style>
+<script id="mapa-js">
+/* ═══════════════════════════════════════════════════════════════════════════
+   MAPA DE VENDAS + DIFAL (21/12/2026) — aba "Mapa". SÓ LEITURA no ML.
+
+   Fonte: ml_envios_uf (estado de origem e destino de cada pedido, lido de
+   /shipments pela função ml-envios-uf a cada 10 min), agregado pela RPC
+   ml_mapa_uf. Cancelados ficam de fora.
+
+   DIFAL é ESTIMATIVA, por linha (UF de destino × anúncio):
+     origem fiscal = difal_config.uf_origem (SP), alíquota interestadual =
+     difal_config.aliq_inter (4%, importados — Res. Senado 13/2012).
+     Destino = origem → 0 (venda interna, não é DIFAL).
+     Base única:  DIFAL = V × (p − i);             FCP = V × f
+     Base dupla:  B = (V − V×i) / (1 − p);  DIFAL = B×p − V×i;  FCP = B × f
+   p, f e a base de cada UF vêm de difal_regras (editável nesta tela). O valor
+   oficial é o da guia (GNRE) / ERP.
+
+   Mapa: @svg-maps/brazil, de Victor Cazanave — CC BY 4.0
+   (https://github.com/VictorCazanave/svg-maps). Coordenadas arredondadas.
+   ═══════════════════════════════════════════════════════════════════════════ */
+(function MapaModule(){
+  var GEO = {"vb":"0 0 613 639","p":{"AC":["Acre","m 30.7,238 -2.1,-0 0.5,-1.8 -0.2,-0.8 -0.2,-0.5 -1.2,-0.7 -0.1,-0.5 0.3,-1.1 -0.8,-1.9 -1.1,-0.6 -5.6,-1.2 -7.3,-0.2 0.3,-0.6 2.5,-2.3 0.9,-1.2 0.3,-1.2 -0.2,-1.2 -0.7,-0.9 -0.8,-0.4 -1.7,-3 -0.8,-0.4 -0.9,-0.2 -1.1,-1.1 -0.9,-2.4 -2,-1.5 -1,-3.6 -0.9,-1.6 -1.9,-1.1 -0.1,-1.2 0.8,0.1 0.4,-0.5 0.1,-0.7 -0.2,-0.4 -2.1,-0.9 -0.4,-0.7 -2.2,-1.9 0,-0.4 0.6,-0.1 0.5,-1.3 -0,-1.3 3,-0.4 0.5,-0.4 -0.2,-1.4 -1.2,-1.6 0,0 17.9,7.5 23.7,5.7 12.1,3.1 26.4,14.2 28.5,12.1 0,0 3,1.3 0,0 -0.3,0.5 -1.6,0.7 -2.1,1.6 -2.9,2.8 -1.6,0.9 -0.7,-0.2 -1.5,0.2 -0.1,0.6 -1.9,1.3 -2.1,1 -1.4,1.8 -0.4,1.2 -0.6,0.3 -1.2,-0.8 -0.8,-0.1 -2.4,0.1 -0.7,0.3 -0.6,0.5 -0.4,0.9 -2.4,3.5 -3.8,1.2 -0.8,0.7 -1.9,0.5 -1,0 0.1,-2.1 -1.4,0.2 -3.5,-0.8 -5.2,-0.5 -5.1,0.4 -0.7,-0.6 -2.3,-0.2 -3.6,1.8 -2.7,0.6 -1.7,-0.7 -1.4,-1.4 -1.6,1.2 0,-17.6 0.1,-1.1 0.5,-0.7 0.1,-2.4 -0.3,-0.9 1,-1.2 0.5,-1.1 -1.2,0.2 -3,2.6 -1.6,1 -2.1,2.4 -1.9,0.7 -0.7,1.1 -1.8,1 z"],"AL":["Alagoas","m 562.2,230.6 -0.2,-0.7 -1.4,-0.8 -0.5,0.1 -1,-0.3 -0.5,-1.4 0,0 1.3,-1.1 0.6,-1.1 2.2,-0.8 2.4,-3.3 0.1,-0.7 0.8,-0.6 1,1.2 1.7,0.3 1.1,-0.1 2.5,2 1.9,2.1 1.8,1.1 1.9,0.5 2.5,-0.7 3.1,0.3 1.2,-0.1 1.9,-1.1 1.2,0.1 1.8,-1.1 2.2,-2.3 0.1,-0.5 1.6,-1.2 2,-0.2 2.2,0.8 2.6,-1.3 1.5,-0.2 1.9,0.8 2.9,0.3 0.3,0.2 0,0 -2.8,5 -4.5,5.1 -3.6,3.6 -3,4.6 -3.3,2.9 -1,2 -1.3,1.8 0,0 -0.6,-1.3 -3.6,-2.2 -0.5,-0 -1.7,-0.8 -1.8,-1.4 -1.3,-2.5 -5.4,-3.1 -3.7,-0.9 z"],"AP":["Amapá","m 345.2,100 -0.9,-0.1 -0.8,0.3 -1.3,0.1 -2.8,-0.7 -1.4,-1 -0.4,-1.5 -1.9,-1.4 -0.1,-1.3 0.2,-0.7 -0.3,-1.6 -0.3,-0.5 -0.9,-0.2 -0.4,-0.9 0.1,-2.4 -2.9,-3.3 -0.8,0.4 -0.8,-0.2 -1.5,-3.5 0.1,-1.6 -0.6,-1.8 -0.6,-0.6 -0.7,-1.5 -0.2,-2.1 0.4,-3.1 -0.2,-0.3 -2.6,-0.7 -2,-2.3 -0.8,-2.8 0.2,-0.7 0.7,-0.2 -0.5,-1.2 -0.7,0 -2.8,-2.7 -0.9,0.1 -0.4,0.4 -1.3,0.1 -0.8,-0.3 -0.8,-1 -1.1,-0.8 -1.2,-0.1 -0.5,-1.3 -0.7,-0.8 -1.9,-1.1 -1.3,-0.5 -3.4,-0.4 -1.1,0.3 -1.2,-0 -0.3,-0.5 -0.2,-1.4 0.2,-4.5 0.6,-1.3 -0.4,-2.3 -0.6,-0.6 0,0 0.3,-0.2 1,0.3 -0,0.8 -0.3,0.2 0.3,1 1.5,-0.1 0.8,0.2 0.3,0.9 0.8,0.7 2.2,0.8 3.3,0.8 2.8,-1.8 0.3,-0.8 1.7,-1.2 0.8,-0.3 0.7,0.9 2.7,0.9 1.1,-0.1 1.7,-1 0.1,-0.4 0.3,0 1.5,1.3 -0.2,0.9 2.4,-0.2 0.5,0.5 0.9,0.2 0.6,-0 0.9,-0.5 1.7,-1.5 1.8,-1.1 1.8,-2.3 0.4,-1 -0.2,-0.5 3.1,-6.5 0.1,-1.8 1.1,-1.3 0.7,-0.2 3.6,-5.8 0.2,-1.1 0.8,-1.2 1.8,-1.6 0.6,-1.7 2.1,-1.1 0.5,-0.9 1,-0.6 0.6,1.5 0.9,1.4 -1.7,-4.8 -0.1,-1.3 0.2,-0.3 3.4,2.4 1.1,1.2 0.9,1.2 0.5,1.2 0,1.6 0.4,0.3 0.3,-0.5 0.4,-0.1 0.2,0.4 0.2,7.9 0.7,3.9 2.7,6 2.7,8.9 3.3,5 1,0.3 3.3,-0.1 2.8,0.9 1.3,0.8 0.8,2.6 -0.2,3.3 -1.3,1 -1.7,0.4 -0.4,0.3 1.8,-0.1 1,-0.4 0.3,0.2 0.1,0.6 -0.2,0.7 -5,4.1 -1.2,2.1 -2.1,1.4 -1.9,3.7 -2.9,3.5 -0.7,0.5 -0.9,-0.1 -1.4,0.5 -2.1,3 0,0 -1.3,0.1 -0.8,0.9 0,0 -1.5,1.7 -1,2.2 -1.1,1.9 -0.8,0.7 -3,3.5 -0.4,2.4 0.2,1.8 -1.9,1.8 -1,0.1 z m 23.4,-47 -0.5,-0.3 -1.1,-1.9 0.1,-0.9 0.2,-0.4 1.7,-0.5 0.4,0.4 0.8,2.3 -1,1.1 -0.7,0.2 z m 2.5,17.6 -0.4,-0.2 -0.1,-0.7 1.1,-1.1 0.9,-0.1 1.2,0.2 0.5,-0.1 0.4,-0.6 0.1,0.6 -1,1.4 -1,0.5 -1.8,0.2 z m 3.4,-2.9 -0.8,-0.2 0,-0.6 0.7,-1 1.2,-0.1 0.2,0.3 -0.1,0.5 -1.3,1.1 z m -7.2,-18.4 -0.8,-0.5 0.3,-0.8 0.9,-0.2 0.9,0.3 0,0.7 -1.2,0.5 z"],"AM":["Amazonas","m 166.1,47.6 0.7,0.8 0.8,0.3 0.6,0 1.1,-0.4 0.6,0.1 0.1,1 1.2,1.2 1,0.4 0.9,-0.2 1.4,0.1 1.9,0.9 0.5,0.7 -0.9,3.3 -0.7,1.5 2.7,3.7 1.7,4.8 0.2,2.3 0.9,1.1 0.1,0.5 -1.6,1.5 0.4,1.6 0.7,1.6 -0.8,3 -0.6,1 0.3,5 0.9,2.2 1.2,0.8 0.6,0.9 1.1,4.3 -0.1,0.6 -1.1,1.3 -1.8,-0.3 -0.1,1.1 5,4.4 0.5,0 2,1.3 1.5,1.6 1,2 0.5,0.1 1.3,-0.4 2.4,1 -0.4,-2.1 0.8,-2.3 0.2,-1.7 -0.4,-1.8 0.8,-3 1,-1.3 1.3,-0.7 2.1,-0.7 0.6,-0.9 1.6,-0.1 2.8,0.9 1.9,2 0.9,2.5 1.8,0.2 1.2,-0.5 1.4,-1.4 2,-0.6 0.4,-0.4 0,-0.5 -1.1,-1.4 -0.2,-0.7 0.1,-0.7 1.1,-2.6 0.1,-1.1 1.7,-3 2.3,-3.3 -0,-0.7 18.5,0.1 0,0 0.4,4.9 -0.4,1.4 0.2,2.3 0.2,0.7 1.7,0.8 0.2,0.4 -0.3,0.7 -0.1,2.1 1.8,2 0.4,0.2 0.7,-0.2 1.8,1.2 0.6,1.8 0,0.9 0.3,0.5 4.6,3.8 4.6,2.5 0.6,0.9 1.4,1.1 1.9,0.7 2.4,1.3 2.3,0.7 1.4,0.1 1.3,0.8 0.1,0.6 1.3,1.3 2.7,1.4 1.1,2.2 1.9,0.8 0.8,-0.6 1.4,-0.3 0.2,0.5 -0.1,0.8 1.8,1.7 -29.9,64.2 -0.8,1.3 -1.4,1.1 -0.6,1 -0,1.1 0.8,2.3 0.4,0.6 1.1,0.6 1.6,1.6 0.6,1.3 0.1,2 0.6,0.6 0,0 -1.2,1.2 -0.2,0.6 -0.1,0.8 0.3,0.8 -0.3,1 -1.2,1.8 -0.9,0.6 -0.4,0.8 0.1,0.8 0.7,1.4 0.5,1.9 -1.4,4.2 -1.2,5.2 -1.2,0.7 -47.9,0.3 0,0 0,-0.7 -0.4,-0.4 -1.4,-0.3 -1.9,1.1 -0.5,1.7 -0.7,0.2 -3.2,-1.5 -0.7,-2.9 -0.6,-0.2 -1,0.1 -0.5,-0.2 -1.2,-3.3 -2.5,-1 -1.3,-1.3 -0.8,-1.9 -0.5,-0.5 -2.1,-1.1 -10.8,0.1 -1.4,2.6 -1.7,0.5 0.1,1.2 -0.3,0.2 -2.5,0.5 -1.2,1.6 -0.1,0.7 0.9,0.7 0.2,0.5 -0.4,1 -0.8,1.1 -2.1,1.2 -0.1,1.8 0.2,1.5 -3.9,-0.5 -2.1,0.4 -1.2,1.1 -1.8,-0.1 -0.8,-0.6 -0.5,-0 -1.8,1.3 -0.5,0.8 0.3,1.8 -2.5,3.2 -0.7,0.1 -0.7,-0.5 -0.6,-2.3 -0.4,-0.1 -1.8,1 -1.3,1.2 -1.4,0.4 -0.8,-0.1 -1.1,0.5 -0.4,0.5 -0.1,0.7 -1.2,0.8 -0.4,0 -2.3,-2.3 -0.7,-0.4 -2.9,0.3 -4,-0.3 0.2,1.3 -0.1,0.6 -1.6,1.8 -1.9,0.6 -3.3,2.6 0,0 -28.5,-12.1 -26.4,-14.2 -12.1,-3.1 -23.7,-5.7 -17.9,-7.5 0,0 -0.1,-0.7 0.7,-2.9 1.2,-1.4 4.9,-3.5 2.3,-0.2 0.5,-0.3 1,-1.6 0.1,-1 -1.7,-4.5 0.4,-1.2 1.2,-2.2 1.3,-1.3 0.9,-1.2 0.4,-1 0.3,-1.7 -0.3,-1.3 0.7,-2 0.3,-2.3 0.7,-0.8 3.7,-1.6 2.2,-1.2 1.1,-1 0.4,-1.4 0.8,-0.4 1.4,-0.1 1.6,-0.9 3.5,-2.7 2.4,-0.4 1.5,0.3 4.2,-1.2 1.5,-0.8 1.8,-0.4 3.3,0.4 1.3,-1.6 0.6,-1.4 1.1,-0.6 2.1,0.2 0.6,0.5 1.3,-0.2 1.1,-0.7 1.7,0.1 0.3,0.5 -0,1.2 1.6,1.3 2.8,0.1 0.6,-0.4 0.5,-0.8 -0.1,-0.4 1.2,-4.9 6.7,-37.2 1.2,-2.9 -1,-5 0.1,-0.3 -1.3,-1.1 -1.5,-2.8 -0,-0.5 0.7,-1.4 -0.5,-1.8 -0.4,-0.4 -1.7,-0.6 -3,-2.4 -1.9,-2.3 0.2,-11.5 3.9,-0.3 1.8,-1.2 3.5,-0.9 2.7,1.8 1.2,0.1 1.3,-0.4 -0.5,-1.7 0.3,-1.7 -1.4,-2.1 -0.6,-0.5 -1.1,-0.6 -1.5,0.5 -2.8,-0.6 -3.6,0.1 -0.1,-9.9 1,0 1.3,-0.6 2.3,-0.6 2.8,0.9 19,0.1 -0.5,-0.7 -0.8,-0.1 -0.4,-1.2 0.9,-1.9 1.4,0.4 0.6,1.5 0.9,1.3 0.7,0.3 0.8,0 1.6,-0.6 1.9,-2.1 0.3,-0.8 1.3,-1.2 2.5,-1.4 1.3,0.5 1.2,2.6 1.6,2 0.7,1.3 0.7,1.8 0.2,1.6 -0.5,3.6 0.2,1.8 3.2,-0.8 8.3,7.1 0.8,0.3 2.5,0.2 2.3,-1 1.7,-1.7 2.1,-1.2 2.2,-0.1 0.6,0.3 0.8,1.1 -0,1 -1.1,1.7 0.4,1 0.6,0.3 1.3,-0.7 0.6,-0.9 0.2,-1.3 1,-1.2 0.5,-0.2 1,0.2 0.6,-0.2 0.4,-0.7 0.5,-2.3 0.5,-0.4 1.5,-0.4 2.9,-1.8 1,0.6 0.9,-0.3 1.6,-1 1,-1.6 2.1,-1.2 2,0.6 2.4,-1.6 0.6,-0.8 0.4,-2.7 -0,-1.3 0.8,-0.9 1,-0.4 1.7,-0 1.3,-0.4 2.1,-1.6 1,-0.4 2.3,-0.3 z"],"BA":["Bahia","m 527.8,365.6 -0.4,-0.8 0.7,-1.4 -0,-0.5 -0.5,-1 -4.1,-3 -0.1,-0.5 0.2,-1.5 -0.6,-1.2 -0.7,0.2 -0.2,0.5 -0.3,0.2 -0.2,-0.2 0.5,-4.4 0.8,-3.3 0.8,-0.9 2.5,0.2 1,-0.7 0,-0.4 -0.6,-1 0.2,-2.6 5,-4.2 1.5,-3.1 -0.4,-1.2 -0.8,-1 -0.9,-0.1 -0.7,-0.4 -2.8,-2.5 -2.1,0 -2.2,-0.6 -2.3,-1.1 -2.7,-0.6 -2,-0.1 -1.3,1 -1.5,0.5 -2.6,-0.5 -0.6,0.2 -0.4,-4 -6.5,-6.2 -0.4,-0.2 -4.4,1.2 -1.5,-1.2 -0.5,0.2 -0.9,-0.2 -2.5,-1.2 -2.2,-1.6 -1,0.2 -4.3,-3.6 -1.1,-0.5 -2.7,-0.8 -1.8,0.2 -1.9,0.9 -0.8,1.1 -0.6,0.2 -5.3,-1.5 -0.6,-0.5 -0.3,-1.5 0.1,-0.9 1.3,-2.7 -0.9,-0.5 -2.3,-0.5 -2.2,-0 -1.2,-0.5 -1.8,-0.1 -3.8,1.6 -4.3,3 -0.6,1.1 -3.4,1.9 -2,0.4 -0.9,1.2 -1.8,1.6 -1.4,0.5 -1,-0.1 -1.9,2.6 -1,0.8 -2.1,-0.4 -0.7,0.1 -0.7,1 -1.3,0.9 -0.4,-0.2 1.4,-3.4 -0.5,-2.4 0,0 1.5,-2 0.2,-0.8 -0.2,-1.3 -0.7,-1.7 0.1,-0.7 0.7,-1.4 -0.1,-0.5 -3.2,-2.6 -1.7,-3.5 -0.6,-3.5 0.1,-1.6 1.2,-3.8 1.6,-1 0.2,-0.4 0.1,-0.9 -1.6,-0.8 -0.1,-0.3 0.5,-2.5 1.4,-1.1 -0,-0.4 -2.7,-2.5 0,0 -0,-0.9 1.4,-2.4 -0,-1.1 -0.2,-0.4 -1.5,-0.5 -0.9,-0.7 -0.3,-1.3 0.1,-2.9 0.2,-0.8 1.9,-1.7 1.1,-0.4 1,-0.7 -0.3,-0.6 -0.6,-0.5 -0.9,-0.3 -1,0.2 -0.3,-0.3 -0.1,-0.5 0.4,-1 2,-0.8 0.6,-0.5 -0,-0.8 -1.9,-1 -3.6,-0.7 -1.9,-2 -0.2,-0.9 0.5,-1.2 1,-0.7 1.5,-3.5 0.9,-0.6 1,-0.3 0.3,-0.4 -1.3,-1.8 0.2,-0.4 3.2,-2.6 3.8,-2 0.6,-0.5 0.2,-1 0.7,-0.7 0,0 2.3,-0 1.4,1.3 0.7,1 0.5,2.2 1.8,2.5 4.2,1.9 1.8,-0.5 2.1,0.2 0.3,-0.2 0.8,-1.4 1.1,-0.4 0.7,-0.9 1.2,-0.9 2.2,-0.8 1.3,0.2 1.5,0.5 1.4,-0.4 3,-2.4 3,-5 0.7,-0.9 0.2,-0.9 0.3,-2.6 -0.1,-1.2 -2.2,-4.4 0.1,-0.9 3.2,-1.6 1.9,-0 1.5,0.5 0.4,0.9 0.3,0.2 2.1,-0.4 1.4,-0.5 1.3,0.4 1.7,1 -0.1,0.7 0.2,0.3 0.8,0.3 3,-0.1 1.5,-0.6 1.7,-0.1 0.8,-1.2 1.5,-1.3 2.7,-0.3 0.8,-0.4 0.8,-1 2.2,0 0.6,0.6 0.3,0.1 1.9,-1.8 -0.1,-2.4 2,-0.4 0.8,0.2 1.1,-0.7 1.5,-2.3 0.5,-1.1 0,0 0.9,0.4 1.2,-0.3 2.2,0.3 2.8,1.4 0.4,0.5 -0.1,2.7 0.7,1.9 2.2,0.9 0.3,2 -0.9,1.7 1.8,0.6 1,-0.2 0.8,-0.9 2.9,-0.9 0.8,-3.6 0.5,-0.9 0.8,-0.2 0.8,0.5 0.6,0.1 2.4,-1 1.1,-1.2 0.2,-0.6 -0.2,-1.4 0.3,-0.2 2.2,-0.5 0.8,-2 1.6,-0.4 2.5,-1.5 0.6,-0.1 1.5,0.6 0.8,1.4 1.4,0.8 2.4,0.8 3,0.4 1.6,1.1 0.5,1.6 0.4,0.3 0.4,-0.1 0.3,-1.8 0.4,-0.4 1,-0 0.5,0.3 0,0.6 -0.6,0.9 0.5,0.8 0.5,0.4 2.1,0.9 0,0.9 1.2,3 0,0 0.5,1.4 1,0.3 0.5,-0.1 1.4,0.8 0.2,0.7 0,0 -0.7,1.2 0.2,2.1 1.3,2.5 2,1.9 0.8,1.1 -0.1,3.1 -0.7,1.6 -0.1,0.9 0.8,2.8 -0.3,0.6 -0.7,0.6 -2.5,1 -1.1,-0.8 -1.7,-0 -0.3,0.3 -0.6,1.6 0,0.8 0.9,1.6 1.1,0.7 0.5,1.5 1.4,1.5 0.1,0.4 -0.1,1.4 -0.3,0.4 0.1,0.4 0.6,0.5 1.9,0.9 0.5,0.7 0.5,0.3 1.6,0.6 2.9,-0.9 0,0 0.6,-0 0.4,0.4 -4.1,8.8 -3.8,5.2 -1,2.3 -5,5.7 -2.5,1.3 -0.9,-0 0.3,-1.4 0.4,-0.1 0.1,-1.1 -0.5,-1.9 -1.9,-0.2 -0.4,-1.3 -0.7,-0.8 -0.4,0.6 -0.5,2.3 -0.5,0.9 -0.6,0.4 -0.6,-0.3 -0.5,-1.7 0.1,-0.3 0.3,-0.1 -0,-0.4 -0.9,1.3 0.9,1.7 0.5,0.2 0.4,-0.1 1.1,0.3 -0.5,1.8 -1.2,1.1 -0.2,1.8 -1.2,1 -0.3,0.7 -0.2,0.8 0.2,0.8 -1.4,-0.4 -0.2,0.4 -0.4,2.5 0.4,-0.7 0.8,0.2 0.2,0.5 -0.2,0.4 0.1,0.6 0.3,0.3 0.3,1 -1,2.5 0.6,3.4 -0.6,0.5 -0.6,-0.2 -0.1,1.1 0.6,0.5 1.2,-1.7 -0.5,-2.2 0.8,-0.6 0.2,0.5 -0.1,1.8 -1,2.6 -0.7,5.4 -0.5,1.8 0.2,2.5 0.8,2.9 0.2,4.5 0.9,6.4 1,3.4 -2.2,6.7 -1.4,6.7 -0.5,1 -0.2,2.9 -1.1,3.7 -0.1,2.3 0.4,4.4 0.9,1.7 -2.2,3 -1.8,0.7 -0.9,0.6 -2.7,3.9 -0.6,2 0,0 -8.1,-5.1 -0.3,-0.5 z m 22.3,-78 -0.2,-1.2 0.7,-0.4 1.1,-1 0.2,-0.6 -0.4,-0.7 0.8,0.1 0.8,1.1 -0.1,0.5 -2.9,2.3 z m -2.5,6.8 -0.6,-0 0,-0.7 0.3,-0.4 -0.8,-0.2 -0.4,-0.4 0.1,-1.1 1.9,-0.1 0.2,0.2 0.1,1.1 -0.7,1.6 z"],"CE":["Ceará","m 574.1,157.1 -4.9,1.6 -2.6,2 -3.3,6.7 -0.8,1.1 -0.9,0.6 -0.7,1.7 0.1,0.7 -1.4,2.4 -1.5,1.5 -0.6,1.1 -1,0.3 -0.8,-0.5 -0.5,0.1 -0.8,0.9 -1.4,2.2 -0.3,2 0.6,0.2 0.7,-0.4 0,0 -0.1,0.5 -0.8,1.1 -1,3 0.5,1.3 -0.7,1.3 -1.1,0.6 -0.2,0.4 -0.1,0.9 0.2,0.4 0.6,0.3 0.3,0.7 -0,1.7 1.2,0.9 0.7,0.1 0.3,1.2 -1.6,3.5 -1.2,1.1 0.2,0.2 0,0 -1.6,0.5 -1.1,0.8 -1.5,2.3 -1.6,0.1 -0.6,-1.6 -0.8,-0.6 -1.4,-0.5 -1,-1.1 -0.5,-1 -1.8,-0.8 -2.9,-1.9 -3.1,-0.4 -1.3,0.1 -2.1,0.8 -1.6,0.2 -0.9,-0.2 -4.9,-0.2 0,0 0.1,-1.3 -0.7,-0.7 -0.1,-1 1.1,-3.1 1.5,-2.2 0,-0.7 -0.8,-1.2 -2.6,-0.5 -1.3,-0.7 -1,-2.7 -1.1,-5.2 -0.8,-2.6 0.2,-0.5 -0.9,-8.2 -0.1,-0.4 -0.9,-0.7 0.8,-0.6 0.6,-1.6 -0.6,-3 -1,-2 0.5,-1.6 -0.8,-3.9 0.7,-1.4 0,-0.8 -1.4,-1.6 -0.4,-1.7 -3.1,-6.4 -1.8,-4.7 -0.3,-1.3 0.2,-1.5 1.6,-2 1.1,-1.9 0.1,-0.8 0,0 0.2,-0.1 -0,-0.6 -0.4,-0.7 0.7,-0.8 6.7,-0.2 2.9,-0.4 2.1,-0.7 7.4,0.8 2.1,1.1 1.9,1.5 4.1,2.2 1.5,0.5 4.8,3 1.2,0.2 2.2,2.3 3,2.1 2.6,0.7 2.4,2.9 1.2,0.6 3,3.8 4.2,3.1 1.5,2 1,1 1.5,0.8 1.1,0 2.4,0.9 0.8,0.7 z"],"DF":["Distrito Federal","m 417,334.1 -14.7,-0 -0.5,-3.3 0.9,-1.8 0.4,-3.7 11.9,0 1.8,2 0.1,2.2 -0.6,1.2 -0.2,2.4 z"],"ES":["Espírito Santo","m 501.9,411.6 -0.3,-0.1 0.4,-2.3 0.6,-1.3 -0.6,-3.1 0.2,-0.4 1.7,-2.1 5.2,0 0.6,-0.3 1,-3.2 1.1,-1.3 0.9,-2.3 0.2,-1.7 0.3,-0.4 1.2,-0.9 1.7,-2.1 0.5,-3 -0.3,-2.4 -1.3,-2.8 -1.1,-1.3 -0.5,-0.1 -0.5,0.3 -0.8,-0.3 -0.5,-0.7 0.4,-0.6 1.5,-0.1 0.8,0.3 1,0 0.9,-0.2 0.3,-0.4 -0.2,-1.7 -1.3,-0.3 -0.2,-0.4 0.3,-1.5 0,-1.9 -0.5,-0.7 -1.3,-0.7 -0.3,-0.7 1.2,-1.9 2.2,-1.3 0.3,-0 1.1,0.7 1.1,0.1 0,-0.8 -1.7,-2.3 1.3,0.1 2.2,-0.3 0.8,-0.6 1.1,-0.3 1.6,-0.1 2.5,0.8 0.9,0.6 0,0 0,0 0,0 0.3,0.5 8.1,5.1 0,0 -0.9,3.4 -0.3,2.9 0.1,3.6 0.7,6.2 -0.3,2.5 -1.5,3.2 -2.8,1.4 -0.6,0.6 -1.7,3.3 -1,3.8 -0.8,1.5 -0.8,-0.7 -0.9,-0.1 -0.3,1.3 1.4,0.5 -1.9,4.2 -3.5,3.8 -0.2,-0.3 -1.9,0.7 -0.8,1.2 -0.1,1.4 -0.4,1.2 -1.6,2 -0.3,1.1 0,0 -1.6,-1.1 -3,0.4 -4.3,-1 -2.5,-1.1 -0.7,-4.7 z"],"GO":["Goiás","m 417,334.1 -0.9,-1 0.2,-2.4 0.6,-1.2 -0.1,-2.2 -1.8,-2 -11.9,-0 -0.4,3.7 -0.9,1.8 0.5,3.3 14.7,0 0,0 0,0 0,0 -0.5,1.5 0.3,1.6 -0.7,1.6 -1,1.2 -0.4,1.5 0.8,1.2 0.8,0.3 1.4,1 1.6,4.6 0,0.6 -2.3,2.7 -3.2,3 -0.4,2.1 1.1,1.1 0.9,-0.5 1.6,0.6 0.5,0.6 0.2,1 -0.2,0.7 -0.7,0.9 -0.5,1.9 1.2,3.5 -3.1,2.1 -1.2,0.2 -0.9,0.9 -0.5,1.1 -4.9,2.7 -0.7,-0.8 -4.3,-1.9 -0.6,0.5 -0.6,0.1 -1.8,0 -1.5,-0.3 -3.9,0.2 -2,-0.9 -4.1,2.6 -2.9,2.9 -0.3,0 -1.3,-1.4 -1.5,-0.3 -3.2,1.6 -3.7,-0.6 -2.5,1 -2.2,0.5 -1.4,2.1 -1.2,2.5 0.1,1 -0.8,1.3 -0.8,0.3 -0.8,-0.2 -0.5,0.1 -0.9,0.7 -1.6,2.1 -0.6,1.9 0.6,0.6 -0,0.3 -0.4,0.2 -0.9,-0.5 0,0 -0.2,-0.5 -2.7,-2.2 -3.1,-0.6 -1.6,-1.6 -1.9,-0.4 -1.5,-0 -3.4,-1.3 -0.7,-0.8 -3.1,-1.6 -0.7,-0.6 -1.4,-0.7 -1.1,-0.2 -2.7,-1.7 -2.8,0.2 -3.8,-0.7 -0.1,-0.3 0.3,-0.8 0.6,-1.2 1.3,-1.8 -0.1,-0.4 -2.2,-0.9 -1.1,0.7 -0.7,-0.2 -0.3,-0.4 -0.2,-1.1 0.3,-2.6 -0.2,-1.8 0,0 -0.9,-2.2 -0.2,-3.4 -1.4,-2.2 -0.2,-0.7 0.4,-3.4 2.5,-3.9 0.4,-2.9 0.7,-0.8 2,-0.8 1.9,-1.8 1.2,-2 0.3,-1.9 0.5,-1 1.3,-1 0.8,-1.4 0.1,-1.5 1.8,-1 1.4,-2.6 2.6,-0.1 2.7,-0.9 0.3,-0.3 2,-4.2 0.7,-1 0.6,-4.1 0.4,-0.7 1.9,-1.9 1.6,-1 1.1,-0.3 1.2,0.7 1.2,-0.7 1.4,-1.4 0.8,-2.9 1.2,-2.9 -0,-0.8 -0.5,-1.1 0.6,-2.7 1.6,-3.1 -0.1,-5.2 1.2,-0.8 1,-2.6 2,-3.2 0.4,-1.1 -0.2,-2.7 0.3,-0.9 1,-0.9 0.3,-1.1 -0.1,-0.6 0,0 0.3,-0.5 0.2,-1.9 0.7,-1.2 1.8,-2.1 0.6,-0.3 -0,1.7 -1.2,1.9 -0.5,2.3 2.4,0.4 2.2,1 3.9,0.4 3.1,1.7 4.1,1.4 0.6,-0.2 1.6,-5.9 1.5,-2.4 1.2,-1 1.1,1.3 1,1.9 1.1,3.7 0.6,3.1 1.1,0.1 0.8,-0.8 0.3,-1 0.6,-0.5 2.8,0.3 4.5,-0.5 0.2,0.7 -0.6,1.6 3.1,1.5 3.4,0.7 0.7,-0.1 0.5,-3.3 0.6,0 1.5,2.6 0.5,0.2 1.8,-0.9 2.5,-2.1 4.5,-1 1.6,0 2.6,-1.1 1.7,-1.3 5.4,-1.4 0,0 2.7,2.5 0,0.4 -1.4,1.1 -0.5,2.5 0.1,0.3 1.6,0.8 -0.1,0.9 -0.2,0.4 -1.6,1 -1.2,3.8 -0.1,1.6 0.6,3.5 1.7,3.5 3.2,2.6 0.1,0.5 -0.7,1.4 -0.1,0.7 0.7,1.7 0.2,1.3 -0.2,0.8 -1.5,2 0,0 -1,1 -3.2,-0.3 -0.9,-1.8 -2.4,-1.5 -1.2,1.5 0.6,3.8 -0.6,0.5 -0.4,0.1 -2.8,-1.1 -1.2,0.2 -0.4,0.3 -0.7,3.2 0.7,0.1 0.5,1.2 -0.6,0.9 -0.7,0.7 0,1.9 0.4,0.6 0.5,0.2 0.7,4.3 -0.5,0.5 -3.4,0.9 -2.3,1.5 z"],"MA":["Maranhão","m 458.8,129.2 -0,0.3 -2,2.1 -0.4,0.2 -0,1.4 2,-1.7 0.7,-1.2 2.1,-1.6 0.9,-1.1 1,-6.3 1.1,-0.7 1.1,-0.1 1.7,-0.9 0.7,-0.1 0.5,0.1 0.1,1.6 -0.2,0.5 -1.4,1.9 -3.2,1.8 -0,0.7 0.7,0.1 0.5,-0.8 1.1,-0.3 0.2,0.8 -0.6,0.5 0.2,0.3 4.2,-5 0.9,0.3 2.6,-0.9 4,0.4 -0.5,-2.4 0.6,-0.2 2.4,0.1 1.8,0.4 2.6,1.1 1,0.1 2.1,1.4 1.4,0 1.3,1.3 1.9,1.3 2.5,0.6 1.2,-0.2 0.6,0.8 0.3,0.1 1.6,-0.1 2.5,0.7 0.3,-0.9 -0.7,-0.5 1.7,-0.4 0.6,0.1 -0.1,0.4 0,0 -0.5,1.4 0.2,0.7 0.6,0.5 -0.4,1.5 -1.8,2.3 -4.1,4 -3.3,0.5 -0.8,-0.2 -2.9,3.4 0,1.8 -0.9,1.8 -1.9,1.9 -0.8,2 -0.6,0.2 -0.8,1.1 0.4,1.9 1.2,0.8 0.4,1.3 -0.3,1.5 -1.1,2.9 1.6,2.8 0.6,3 -0.1,2.4 -0.2,0.6 -4.1,4.4 -0.2,2.5 0.1,2.1 0.5,2.3 1.8,2 1.6,0.9 0.2,0.5 0.1,0.8 -0.4,2.2 -0.3,0.4 -0.1,1.2 -0.5,1.5 -1.2,1.3 -2.3,0.3 -0.7,-0.3 -0.8,0 -2.4,0.9 -1.5,0.1 -2.5,-1.8 -1,-0.2 -1.5,0.2 -1,0.6 -1.1,0.3 -0.2,-0.3 -0.8,0.2 -0.5,0.2 -1.9,1.9 0,0.5 -0.6,0.9 -2,2 -2.3,0.9 -2.9,2.6 -1.3,0.5 -1.1,0 -1.7,1.5 -1.1,0.4 -2.6,0.3 -2.7,0.8 -2.1,1.9 -1,3 -0.4,3 -0.6,2.3 -1.4,2.7 -0.3,0.2 -0.3,0.8 -0.1,1.5 -1.2,2.5 -1.7,1.4 -0.7,2 0.7,1.9 0.5,3.2 1.7,3.1 -0,0.5 -0.8,1.4 -0.1,6.4 -1.1,2.5 -0.3,1.1 -0.1,1.9 0,0 -1.3,-0.7 -0.6,-0.8 -0.8,-0.5 -1,-0.3 -1.8,0.2 -0.7,-0.2 -1.4,-2 -1,-2.9 -2.1,-1.6 -0.1,-1.6 1.6,-1.8 -0.1,-0.5 -3.9,-1.9 -0.6,-1.1 -0.1,-1.7 -0.8,-1.6 -0.9,-0.7 -2.1,-0.3 -0.2,-0.4 0.3,-0.7 2.6,-2.5 -0.4,-1.3 0.7,-2.7 0.7,-1.4 0.6,-0.6 1.3,-0.5 3.4,-0.3 -0.4,-1.4 0.6,-3.2 -0.1,-1.8 -1.8,-1.2 -4.3,0.9 -2.1,1.3 -2.3,-3 -0.9,-0.8 -3,-4.2 -0.9,0.1 -0.8,-1.4 0.6,-1.2 -0.1,-0.9 -0.2,-0.3 -1.4,-0.2 -0.4,0.3 -1.9,-1.3 0.2,-0.7 1.8,-0.7 1.8,-2 0.2,-1.6 -0.3,-1 0.3,-2.4 1.8,-6.2 0,-0.4 -0.7,-1.1 -0.2,-1.1 0.2,-3.7 -0.6,-1.5 -0.5,-3.5 -0.8,-1 -3.4,-1.4 -1.2,-0 -0.3,-0.3 -0.1,-1 -0.6,-0.7 -1.7,-0.3 -1,0.5 -1.4,-0.1 -2.8,-1.5 -0.9,-0.1 -2,0.5 -2.6,1.9 -0.5,0.6 0,0 -0.5,-0.1 14.7,-11.8 2.4,0.2 1.2,-0.9 1.6,-2.2 0.4,-1.1 1.6,-1.2 0.6,-2.9 1.1,-0.5 2.4,-2.3 0.5,-1.2 0.3,-1.9 1.6,-4.7 2,-1.5 1.5,-1.8 0.8,-1.4 0.5,-1.3 -0.2,-1.8 0.8,-0.8 -1,-1.6 3.7,-3.1 -0.1,-1.6 0.5,-2.4 1.7,-1.6 0.4,-0.7 0.9,-3 0.1,-1.6 -0.4,-0.5 -1,0.2 -0.3,-0.5 0.1,-0.6 1.1,-0.1 0.6,-0.7 0.7,-4.4 -0.2,-1.4 0.5,-1 0.8,-0.5 0,0 0.6,0 0.2,-0.2 -0.1,-0.5 0.3,-0.7 0.6,-0.5 1.3,1 0.5,1.8 1.2,0.1 0.8,-1.4 0.6,2.9 1,0 0.3,-0.5 0.1,-0.9 0.8,-0 1.7,0.5 0.5,0.7 -1.4,1.7 0.7,0.7 0,0.6 1.2,-2 0.5,-1.5 0.5,0 0.4,1 0,0.6 -0.9,0.9 -0.3,1 0.1,2.7 0.3,0.3 0.5,0.1 0.6,-0.1 1,-0.9 -0.5,-1 0.1,-0.6 1.3,-1.4 1.1,-0.2 2.1,0.6 1.5,-1.1 0.1,0.9 -0.4,0.2 -1.1,1.5 0.6,0.6 0.1,-0.4 1.2,-0.6 0.6,0.8 -0.1,1.2 1.6,1.8 0.9,-0.4 1.6,0.7 0.8,2.4 -0.1,0.9 -2.2,2.7 -0.4,0.9 0.1,0.7 0.6,-1 1.8,-1.7 0.8,-0 0.9,0.8 0.5,1.9 -0.3,1.2 -1,0.2 -1,0.9 -1.2,1.5 0.1,0.8 -1.2,2.4 -0.6,3.5 0.2,0.3 0.9,0.2 z m 0.5,0.5 -0.1,-0.8 0.5,-1.5 -0.4,-1.1 0.1,-0.7 0.9,-1.2 0.6,-0.2 0.1,2.4 -0.2,1.3 -0.8,0.6 -0.7,1.2 z m -6.3,-25.8 -0.4,-0.5 -0.1,-0.6 0.8,-1.1 0.8,-0 0.7,0.4 0.1,0.3 -0.2,0.4 -1.7,1.1 z m 3.5,4.2 -0.3,-0.3 0.1,-0.5 1.1,-0.9 0.5,0.1 0.5,0.8 -0.1,0.6 -0.4,-0.2 -1.3,0.4 z m -14.2,-4.8 -0.2,-0.1 0.9,-3.6 0.3,0.1 0,0.2 -0.4,3.1 -0.7,0.2 z"],"MT":["Mato Grosso","m 207.2,296.3 1.5,-1.4 4.1,-2.6 0.5,-2.5 1.4,-3.8 0.9,-1.1 1.6,-0.5 0.4,-0.4 0.6,-0.8 0.5,-2.2 1.7,-2 0.6,-2.2 0.1,-1.7 -0.6,-1.5 0,-2 -1.5,-3.3 -0.9,0 -0.6,-0.5 -0.4,-3.2 0.1,-1.3 1.4,-1.1 1.4,-1.8 0.2,-0.8 -1.4,-3.6 -1.1,-0.4 -1.1,-0.1 -3.5,0.1 -1.2,-1.1 0.2,-0.6 -17.2,-0.1 0.9,-9 -1.5,-2.8 -0.3,-1.8 0,-0.8 1,-3.5 -0.4,-1.9 0.9,-1.7 -0.8,-2.3 -0.1,-1.4 -0.3,-0.6 -0.8,-0.5 -0.1,-0.3 1.3,-5 0.8,-1.4 -0.6,-1.2 -1.4,-1 0,0 47.9,-0.3 1.2,-0.7 1.2,-5.2 1.4,-4.2 -0.5,-1.9 -0.7,-1.4 -0.1,-0.8 0.4,-0.8 0.9,-0.6 1.2,-1.8 0.3,-1 -0.3,-0.8 0.1,-0.8 0.2,-0.6 1.2,-1.2 0,0 1.2,1.1 2.5,4.1 0.4,1.8 1.4,4 1.3,1.9 0.8,1.6 -0.2,2.4 0.5,2.4 0.7,2.2 1.5,1.1 3,2.8 3.4,1.7 0.2,0.9 -0,1.1 0.2,0.5 0.9,0.4 0.8,-0.2 1.6,0.5 0.5,0.7 0.2,1.1 0.3,0.3 1.4,-0.5 3.7,1.5 34,2.4 63,3.5 0,0 -0.7,1 -0.6,1.9 -1.1,1.2 -0.4,3.1 -0.4,0.8 -0.4,0.3 -1.9,5.3 -0.5,3 -0,3 -1.9,6 0.1,0.9 1.4,1.3 -0.2,0.9 -0.8,0.9 -0.1,0.5 1.1,2.2 -0.5,3.3 0,1.6 0.5,0.6 0.4,3 -0.7,2.8 1,3.3 1,0.5 0.8,0 0,0 0.1,0.6 -0.3,1.1 -1,0.9 -0.3,0.9 0.2,2.7 -0.4,1.1 -2,3.2 -1,2.6 -1.2,0.8 0.1,5.2 -1.6,3.1 -0.6,2.7 0.5,1.1 0,0.8 -1.2,2.9 -0.8,2.9 -1.4,1.4 -1.2,0.7 -1.2,-0.7 -1.1,0.3 -1.6,1 -1.9,1.9 -0.4,0.7 -0.6,4.1 -0.7,1 -2,4.2 -0.3,0.3 -2.7,0.9 -2.6,0.1 -1.4,2.6 -1.8,1 -0.1,1.5 -0.8,1.4 -1.3,1 -0.5,1 -0.3,1.9 -1.2,2 -1.9,1.8 -2,0.8 -0.7,0.8 -0.4,2.9 -2.5,3.9 -0.4,3.4 0.2,0.7 1.4,2.2 0.2,3.4 0.9,2.2 0,0 -1.6,0.3 -1.2,-0.6 -0.9,-0.1 -2.7,0.1 -0.6,0.6 -4.6,-0.3 -1.7,-1.3 -1.3,-0.1 -0.1,-0.5 0.2,-0.5 1.7,-2.8 1.8,-0.7 1.2,-6.6 -1.3,0.1 -5.6,6 -1,-0.1 -2.1,0.9 -1,-0 -0.2,-0.2 -0.3,-1.4 -1.6,-1 -2.4,-0.1 -1.4,0.6 -0.5,0.8 -1.3,0.8 -4.5,0.6 -1.2,-0.6 -1.3,-1.1 -3,-1.2 -0.8,-1 -0.3,-0.9 -0.7,-0.3 -2.6,-0.5 -2.8,-1.2 -0.8,-1.1 -1.3,-0.2 -2,0.5 -1.4,1.2 -1.7,0.5 -0.8,-0.3 -1.6,0.2 -2.6,-0 -1.4,1.4 -0.1,1.2 -2,3 -2,2 -5.6,2 -2.1,-1.5 -1,-1.1 -0.7,-0.2 0,0 -0.7,-0.7 -0.3,-0.8 0.5,-0.7 -2.4,-2.1 -1.3,0.6 -0.5,-0.1 -1.2,-0.7 -0.5,-0.7 -2,-1.4 -1.9,-0.8 -0.3,-0.3 -0.3,-1.1 -0.2,-2.9 -0.6,-1.8 -0.2,-3.7 0.9,-1.6 1.1,-1.1 0.3,-1.8 -0.1,-1.9 -1,0.1 -0.4,0.6 -0.4,0.2 -26.9,-1.1 -1.1,-12.7 -5.4,-6.1 4.9,-0.1 -0.3,-7.5 -2.6,-5.3 -0.5,-2 0.3,-1.1 0.6,-0.6 0.7,-1.3 -1.4,-2.9 -3.1,-1 z"],"MS":["Mato Grosso do Sul","m 359.2,400.1 -0.4,2.5 -0.3,0.4 -1.5,0.8 -1.3,0 -0.5,0.2 -1.2,1 -2,2.7 -0.7,0.7 -1,0.3 -0.6,1.7 -0.2,2.9 -2.6,3.6 -1,0.5 -0.2,0.4 0.3,1.9 -0.1,0.9 -1.2,2.3 -2,2.3 0.3,0.8 -0.3,1.2 -1.4,1 -0.4,1.2 -1.7,1.7 -1.3,2.4 -1.9,1.9 -7.6,4.5 -1.3,1.1 -0.7,1.5 -0.8,1.1 0,0 -5.4,2.3 -1.1,0.8 -0.9,2.3 0,1.1 -1.4,3.6 -0.7,0.7 -1.7,1 -1.1,0.3 -0.3,0.3 -1.6,7.9 -0.4,0.8 -2.4,1.6 0,0 -2.5,-2.3 -3.4,-1.9 -4,2 -0.7,0.8 -1.7,0.5 -2.6,0.4 -2.4,-0.5 -1,-0.7 -0.5,-4.3 -0.3,-0.7 -0.9,-0.9 -0.2,-2.5 0.5,-1.3 -0.6,-0.8 -0.1,-0.4 0,-2.9 -0.9,-2 -0.6,-2.7 -0.1,-0.7 0.6,-1.4 0,-1.6 -1.6,-1.1 -0.4,-0.8 -0.2,-2.2 -1.6,-1.8 -2.2,-0.3 -1.5,0.3 -1.8,-0.3 -2.5,-2 -0.6,-1.5 -1.5,0.3 -2.2,2.7 -1,-0.6 -1.7,0.8 -1.1,0.2 -1.7,-0.7 -2.6,-0.5 -3.5,0.2 -3.7,-0.7 -0.5,-0.9 -2,-0.1 -0.9,0.5 -2.5,-0.9 0.9,-7.3 -0.4,-2.4 0.6,-1.4 1,-1.5 0.6,-6 -0.7,-2.3 -0.1,-1.7 -0.8,-1 -0.4,-0.1 -0.5,0.7 -0.6,-3.3 -0.8,-1.9 -1.2,-2 -0.3,-1.8 4,-2.3 0.8,-0.9 -4.2,-3.9 5.4,-11.4 1.1,-0.1 -0.3,-2.1 -0.7,-0.1 3.2,-10.3 0.7,-1.2 -3.1,-5.8 0,-1.9 0,0 0.7,0.2 1,1.1 2.1,1.5 5.6,-2 2,-2 2,-3 0.1,-1.2 1.4,-1.4 2.6,0 1.6,-0.2 0.8,0.3 1.7,-0.5 1.4,-1.2 2,-0.5 1.3,0.2 0.8,1.1 2.8,1.2 2.6,0.5 0.7,0.3 0.3,0.9 0.8,1 3,1.2 1.3,1.1 1.2,0.6 4.5,-0.6 1.3,-0.8 0.5,-0.8 1.4,-0.6 2.4,0.1 1.6,1 0.3,1.4 0.2,0.2 1,0 2.1,-0.9 1,0.1 5.6,-6 1.3,-0.1 -1.2,6.6 -1.8,0.7 -1.7,2.8 -0.2,0.5 0.1,0.5 1.3,0.1 1.7,1.3 4.6,0.3 0.6,-0.6 2.7,-0.1 0.9,0.1 1.2,0.6 1.6,-0.3 0,0 0.2,1.8 -0.3,2.6 0.2,1.1 0.3,0.4 0.7,0.2 1.1,-0.7 2.2,0.9 0.1,0.4 -1.3,1.8 -0.6,1.2 -0.3,0.8 0.1,0.3 3.8,0.7 2.8,-0.2 2.7,1.7 1.1,0.2 1.4,0.7 0.7,0.6 3.1,1.6 0.7,0.8 3.4,1.3 1.5,0 1.9,0.4 1.6,1.6 3.1,0.6 2.7,2.2 0.2,0.5 0,0 -0.6,0.2 -1,4.2 0.6,3.2 z"],"MG":["Minas Gerais","m 527.8,365.6 -0.9,-0.6 -2.5,-0.8 -1.6,0.1 -1.1,0.3 -0.8,0.6 -2.2,0.3 -1.3,-0.1 1.7,2.3 -0,0.8 -1.1,-0.1 -1.1,-0.7 -0.3,0 -2.2,1.3 -1.2,1.9 0.3,0.7 1.3,0.7 0.5,0.7 -0,1.9 -0.3,1.5 0.2,0.4 1.3,0.3 0.2,1.7 -0.3,0.4 -0.9,0.2 -1,-0 -0.8,-0.3 -1.5,0.1 -0.4,0.6 0.5,0.7 0.8,0.3 0.5,-0.3 0.5,0.1 1.1,1.3 1.3,2.8 0.3,2.4 -0.5,3 -1.7,2.1 -1.2,0.9 -0.3,0.4 -0.2,1.7 -0.9,2.3 -1.1,1.3 -1,3.2 -0.6,0.3 -5.2,-0 -1.7,2.1 -0.2,0.4 0.6,3.1 -0.6,1.3 -0.4,2.3 0.3,0.1 0,0 -2.5,2.4 -1.2,0.3 -0.6,0.5 0.7,0.7 -2.4,6 -1.9,3.7 -0.1,0.8 1.4,0.1 0.3,0.6 -0.2,0.5 -2.5,1 -9.5,4.5 -1.4,0.2 0,-0.5 -0.5,-0.2 -2.5,-0.3 -0.6,0.1 -1.6,0.9 -1.2,0.2 -3.2,0.1 -0.4,-0.3 -0.5,0.1 -4.1,1.8 -1.1,0.8 -1.7,0.8 -0.5,-0.3 -2.6,0.2 -2.9,1.3 -2.4,0.7 -0.7,0.5 0,0 -1.2,0.7 -2.2,0.2 -1.9,1 -1.2,1.2 -1.8,0.7 -2.4,0.2 -2.3,-0.1 -0,-0.5 0.3,-0.5 -0.1,-0.3 -1.2,0.3 -0.2,2.3 0.2,0.2 -0.1,0.8 -0.8,1 -1.3,0.3 -0.6,-0.4 -3.6,1 -0.2,-0.5 -2,0.2 -1.1,-0.2 -2,-3.3 1.2,-0.7 -0.5,-1.7 -1.8,-0.8 -1.8,-1.2 -0.7,-1.6 0.5,-1.6 0.2,-3.5 -0.3,-2.9 1.9,-2.7 0.7,-2.2 0.1,-1.3 -0.2,-0.4 -3.7,-1.3 -1,0.1 -0.3,0.4 -0.8,0.3 -1.6,0.1 0,-0.8 -0.8,-2 -1.3,-1.8 -0.4,-2.2 -0.3,-0.6 -0.8,-0.7 0.2,-1.9 1.5,-2 0.1,-0.6 -0.4,-1.6 -1.9,-1.2 -0.6,-0.6 0.3,-2.4 0.6,-1 -0.2,-1 -3.3,-3.4 -1.3,0.3 -0.8,0.6 -1.6,-0.8 -2.4,0.1 -0.3,0.6 0.2,0.5 -0.4,1 -2.8,0.7 -1.1,-0.4 -1.5,-1.4 -1,1.2 -8.2,0.7 -0.5,0.5 -0.5,1.2 0.3,2.5 -0.4,0.4 -1.2,-0.5 -0,-2.8 -0.2,-1 -0.4,-0.4 -0.6,-0.1 -0.3,0.2 -0.4,1.1 -0.7,0.9 -0.5,0.3 -0.6,-0 -1.2,-2.1 -0.3,-1.4 0.1,-0.9 -1.7,-0.8 -2.2,-1.4 -2,0.6 -1.6,-0.2 -1.7,0.3 -4.3,-1 -2.5,-0.1 -1.7,-1.6 -0.8,-0.1 -1.5,0.6 -1.4,1.7 -1.9,0.4 -2.1,1.1 -1.2,1.1 0,0 0.3,-2.6 -0.6,-3.2 1,-4.2 0.6,-0.2 0,0 0.9,0.5 0.4,-0.2 0,-0.3 -0.6,-0.6 0.6,-1.9 1.6,-2.1 0.9,-0.7 0.5,-0.1 0.8,0.2 0.8,-0.3 0.8,-1.3 -0.1,-1 1.2,-2.5 1.4,-2.1 2.2,-0.5 2.5,-1 3.7,0.6 3.2,-1.6 1.5,0.3 1.3,1.4 0.3,0 2.9,-2.9 4.1,-2.6 2,0.9 3.9,-0.2 1.5,0.3 1.8,-0 0.6,-0.1 0.6,-0.5 4.3,1.9 0.7,0.8 4.9,-2.7 0.5,-1.1 0.9,-0.9 1.2,-0.2 3.1,-2.1 -1.2,-3.5 0.5,-1.9 0.7,-0.9 0.2,-0.7 -0.2,-1 -0.5,-0.6 -1.6,-0.6 -0.9,0.5 -1.1,-1.1 0.4,-2.1 3.2,-3 2.3,-2.7 0,-0.6 -1.6,-4.6 -1.4,-1 -0.8,-0.3 -0.8,-1.2 0.4,-1.5 1,-1.2 0.7,-1.6 -0.3,-1.6 0.5,-1.5 1.3,-0.1 2.3,-1.5 3.4,-0.9 0.5,-0.5 -0.7,-4.3 -0.5,-0.2 -0.4,-0.6 -0,-1.9 0.7,-0.7 0.6,-0.9 -0.5,-1.2 -0.7,-0.1 0.7,-3.2 0.4,-0.3 1.2,-0.2 2.8,1.1 0.4,-0.1 0.6,-0.5 -0.6,-3.8 1.2,-1.5 2.4,1.5 0.9,1.8 3.2,0.3 1,-1 0,0 0.5,2.4 -1.4,3.4 0.4,0.2 1.3,-0.9 0.7,-1 0.7,-0.1 2.1,0.4 1,-0.8 1.9,-2.6 1,0.1 1.4,-0.5 1.8,-1.6 0.9,-1.2 2,-0.4 3.4,-1.9 0.6,-1.1 4.3,-3 3.8,-1.6 1.8,0.1 1.2,0.5 2.2,0 2.3,0.5 0.8,0.5 -1.3,2.7 -0.1,0.9 0.3,1.5 0.6,0.5 5.3,1.5 0.6,-0.2 0.8,-1.1 1.9,-0.9 1.8,-0.3 2.7,0.8 1.1,0.5 4.3,3.6 1,-0.2 2.2,1.6 2.5,1.2 0.9,0.2 0.5,-0.2 1.5,1.2 4.4,-1.2 0.4,0.2 6.5,6.2 0.4,4 0.6,-0.2 2.6,0.5 1.5,-0.5 1.3,-1 2,0.1 2.7,0.6 2.3,1.1 2.2,0.6 2.1,-0 2.8,2.5 0.7,0.4 0.9,0.1 0.8,1 0.4,1.2 -1.5,3.1 -5,4.2 -0.1,2.6 0.6,1 0,0.4 -1,0.7 -2.5,-0.2 -0.8,0.9 -0.8,3.3 -0.5,4.4 0.2,0.2 0.3,-0.2 0.2,-0.5 0.6,-0.2 0.6,1.2 -0.2,1.5 0.1,0.5 4.1,3.1 0.5,1 0,0.5 -0.7,1.4 z"],"PA":["Pará","m 371.3,235.5 -63,-3.5 -34,-2.4 -3.7,-1.5 -1.4,0.5 -0.3,-0.3 -0.2,-1.1 -0.6,-0.7 -1.6,-0.5 -0.8,0.2 -0.9,-0.4 -0.2,-0.5 0,-1.1 -0.2,-0.9 -3.4,-1.7 -3,-2.8 -1.5,-1.1 -0.7,-2.2 -0.5,-2.4 0.2,-2.4 -0.8,-1.6 -1.3,-1.9 -1.4,-4 -0.4,-1.8 -2.5,-4.1 -1.2,-1.1 0,0 -0.6,-0.6 -0.1,-2 -0.6,-1.3 -1.6,-1.6 -1.1,-0.6 -0.4,-0.6 -0.8,-2.3 0,-1.1 0.6,-1 1.4,-1.1 0.8,-1.3 29.9,-64.2 -1.8,-1.7 0.1,-0.8 -0.2,-0.5 -1.4,0.3 -0.8,0.6 -1.9,-0.8 -1.1,-2.2 -2.7,-1.4 -1.3,-1.3 -0.1,-0.6 -1.3,-0.8 -1.4,-0.1 -2.2,-0.7 -2.4,-1.3 -1.9,-0.7 -1.4,-1.1 -0.6,-0.9 -4.6,-2.5 -4.6,-3.8 -0.3,-0.4 -0,-0.9 -0.6,-1.8 -1.8,-1.2 -0.7,0.2 -0.4,-0.2 -1.8,-2 0.1,-2.1 0.3,-0.7 -0.2,-0.4 -1.7,-0.8 -0.2,-0.7 -0.2,-2.3 0.4,-1.4 -0.4,-4.9 0,0 -1.6,-17 0,0 0.8,0.3 0.4,0.6 -0,0.5 0.5,0.4 0.9,0.3 1.4,-0.7 0.5,-0.8 2.7,0.2 0.8,-1.1 -0.5,-1.8 1.8,-0.4 1.4,-1.6 2.6,1 1.9,0 0.5,-1.5 3.3,-1.6 2,0.4 1.2,-0.1 0.5,-0.2 1.2,-1.5 0.4,-1.4 1.5,-1.1 0.9,-0.1 0.7,0.5 2.1,-1.1 0.4,0.1 0.4,1 0.7,0.5 2,0.5 1.6,0.2 0.6,-0.6 1.7,-0.4 0.8,0.3 0.8,-0 0.9,-0.3 2.2,0.3 4.7,1.4 1,-0.1 1,-0.9 -0,-2.3 -2.1,-2.5 -1.2,-0.6 0.5,-1.7 1.3,-1.4 0.3,-1.1 0.3,-0.2 0.7,0.2 0.8,0.8 2.4,1.1 11.6,-2.3 1.6,1.7 1,0.1 0.4,-0.3 0,0 0.6,0.6 0.4,2.3 -0.6,1.3 -0.2,4.5 0.2,1.4 0.3,0.5 1.2,0 1.1,-0.3 3.4,0.4 1.3,0.5 1.9,1.1 0.7,0.8 0.5,1.3 1.2,0.1 1.1,0.8 0.8,1 0.8,0.3 1.3,-0.1 0.4,-0.4 0.9,-0.1 2.8,2.7 0.7,-0 0.5,1.2 -0.7,0.2 -0.2,0.7 0.8,2.8 2,2.3 2.6,0.7 0.2,0.3 -0.4,3.1 0.2,2.1 0.7,1.5 0.6,0.6 0.6,1.8 -0.1,1.6 1.5,3.5 0.8,0.2 0.8,-0.4 2.9,3.3 -0.1,2.4 0.4,0.9 0.9,0.2 0.3,0.5 0.3,1.6 -0.2,0.7 0.1,1.3 1.9,1.4 0.4,1.5 1.4,1 2.8,0.7 1.3,-0.1 0.8,-0.3 0.9,0.1 0,0 -0.5,0.7 0.3,1.6 -0.2,0.5 -1.3,1.1 -1.4,0.2 -0.5,-0.2 -0.8,-0.8 -0.7,-0.1 -3.4,1.6 -0.4,0.5 -1.6,0.7 -0.6,-0 -1.6,0.6 0,0.6 6.5,-1.1 0.9,0.7 0.1,0.5 0,0.7 -0.6,0.5 0.3,0.4 0.6,-0.2 0.9,-1 1,-0 0.5,-0.3 0.6,0.1 1.1,-0.4 1.1,-0.6 3.3,-2.3 1.5,-0.3 1.8,-0.8 3.2,-1.8 0.5,-1 0.7,-0.5 2.1,-1 0.7,-0.7 -0.2,-0.7 0.2,-0.4 1.1,-0.3 1.1,0.1 0.4,0.2 0.4,3.8 -0.5,2.6 0.3,1.6 0.8,1.6 1.3,1.4 0.3,1.6 -0.1,0.5 -1.8,1.8 -0.5,0.1 -0.9,-0.5 -1.8,-0.5 -1.3,-0.3 -0.9,0.1 -2.1,-1 -0.3,-1.1 -0.9,-0.5 -2.3,3.8 -0.6,2.4 0.7,3 0.5,0.6 0.9,0.6 -1,-1.1 -0.4,-2.7 0.1,-0.5 2.6,-4.2 2.3,1.2 0.1,0.5 2.5,2.5 -0.2,2 -0.7,0.6 0.4,2.3 0.5,1.1 1.1,0.8 0.7,0.1 0.5,0.5 -0.3,-0.6 -0.8,-0.2 -1.2,-1 -0.2,-0.7 0.3,-4.2 0.8,-1.2 1.4,0.7 0.8,1.2 -0.1,0.8 1.2,0.9 0.2,-0.3 -1,-1.3 -0.9,-2.1 0,-0.4 2.3,-2.3 1.6,0.1 1.9,0.6 0.3,0.6 -0.6,0.6 0.3,0.3 0.5,0 1,-0.2 1.3,-0.9 4.1,-1 0.8,0.2 1.7,1.1 3.2,-0.4 1.1,-0.4 1,-1 1,-0.6 1.7,-0.5 0.8,0.1 0.1,0.8 -2,4 -0.2,1.5 -0.5,1.1 -0.8,1 -0,0.9 0.6,1.4 -0.3,2.5 0.9,-1.2 0,-1.4 1.5,-3 1.1,-3.2 1.1,-1.6 0.3,-0.3 0.8,-0.1 0.6,-0.3 1.8,-0.2 0.9,-1.4 1.5,-1.7 1.4,-2.3 0.5,-0.5 0.8,0.5 0.6,-0.5 1.6,2.3 1.2,0.6 -0.1,-0.7 -0.3,-0.8 0.6,-1 3.5,-0.5 -1,-0.3 -3.5,0.5 -0.3,-0.2 0.3,-2.4 0.5,-0.3 0.7,0.4 1,0.1 1.1,-3.1 -0.7,-1.4 0,-0.7 1.2,-1.8 2.8,-2.5 0.4,-0.1 1.1,1.1 2.9,-2.1 0.5,-0.1 0.4,0.5 0.1,0.6 -0.3,0.7 1.1,-0.2 0.8,-0.6 0.4,-0.8 0.6,-0.2 0.3,0.1 0.7,1.4 1.3,1.2 0.2,-0.6 -0.1,-0.4 -1,-0.5 -0.1,-0.3 -0.1,-1.2 0.2,-0.4 0.4,-0.2 2.3,0.3 1.2,0.7 0.6,1 1.6,0.7 1.6,-0.8 0.5,2.1 -0.5,0.3 -0,0.6 0.9,-0.5 1.2,-2.4 0.4,0.2 -0.2,1.3 0.4,0.4 2.5,-0.3 0.5,0.7 0.5,1.7 -0.6,0.9 0.8,-0.5 0.3,0.4 1.9,0.1 3.5,-1.2 -0.3,1.6 -0.8,1.8 1.5,-0.5 0.6,-0.6 0.6,1.6 0,0 -0.8,0.5 -0.5,1 0.2,1.4 -0.7,4.4 -0.6,0.7 -1.1,0.1 -0.1,0.6 0.3,0.5 1,-0.2 0.4,0.5 -0.1,1.6 -0.9,3 -0.4,0.7 -1.7,1.6 -0.5,2.4 0.1,1.6 -3.7,3.1 1,1.6 -0.8,0.8 0.2,1.8 -0.5,1.3 -0.8,1.4 -1.5,1.8 -2,1.5 -1.6,4.7 -0.3,1.9 -0.5,1.2 -2.4,2.3 -1.1,0.5 -0.6,2.9 -1.6,1.2 -0.4,1.1 -1.6,2.2 -1.2,0.9 -2.4,-0.2 -14.7,11.8 0.5,0.1 0,0 2.3,0.8 1.9,-0.2 1.3,0.1 1,1.7 0.4,0.3 0.9,0.1 1.3,1.2 -0,0.6 -0.4,0.7 -0.7,0.4 -1,0.1 -0.3,0.3 0.1,1.4 1,1.3 -0.9,2.8 -0.6,0.5 -1.5,0.5 -0.2,0.5 0.3,1.2 -0.2,1.3 -1.3,0.1 -1.5,1.3 -0.8,1.3 0.1,1.5 -0.2,0.5 -2.5,1.2 -3.4,1.1 -2.5,1.8 -0.2,0.3 0.4,2.2 0.1,2.7 -1.3,2.1 -1.4,1.7 -0.1,0.6 0.2,0.9 0.6,1 1.7,1.7 0.8,0.3 0.1,0.3 -0.7,4 -1.8,5.2 -1.1,0.8 -1.7,3.2 -0.2,1 -0.9,1.5 -0.7,0.8 -1.1,0.2 -1.4,0.9 -1,1.9 -1.2,1.7 -1.2,1.1 -1.1,1.6 -1.1,4.5 -1.6,3.7 z m 21.2,-130.3 -4.5,2 -3.4,0.5 -2,-0.3 -0.7,1.1 -1.8,1.2 -0.7,-0.6 -0.6,-1.5 -0.2,0.3 0.4,1.2 -0.3,0.8 -0.7,0.4 -3.8,-1.6 -0.8,0.7 -4.2,1.3 -3.2,-0.6 -0.8,-0.6 -0.2,-1.9 -0.2,-0.4 -1.1,-1 -1.1,-1.6 -0.2,-1.8 0.5,-2.8 0.6,-0.4 1.8,0.4 0.9,-0.7 0.1,-0.6 -1.3,0.4 -1.2,-0.1 -0.9,-0.7 -0.2,-1.1 0.3,-5.1 0.7,-0.8 0.3,0.8 1.8,0.6 0.6,-0.1 -0.5,-0.4 -1.3,-0.2 -0.9,-2.2 0.4,-1.7 0.9,-2 1.3,-1.3 1,-0.6 1.3,-0.5 1.3,-0.1 3.5,0.5 7.2,1.8 3.7,-0.5 0.1,-0.3 1.1,-0.6 2.2,-0.4 2.9,0.3 2.8,0.8 6.5,0.8 0.6,0.5 -0.1,1.2 -0.7,0.7 -0.7,1.5 -0.4,2.6 -0.9,3.3 -1.3,0.7 -0.3,0.7 0.2,1.2 -2,2.6 -1.4,3.5 -0.5,0.5 z m -47.2,-0.2 -0.8,-0.5 1.1,-2.2 -0.1,-1.8 0.2,-0.2 2.3,-0.5 0.9,-0.9 0.1,-0.5 -0.2,-2.3 0.9,-2.6 1.3,-1.5 2.3,-1.5 2.9,-0.2 0.7,2.4 -1.1,2.2 -0.8,3 -1.1,0.7 -1.3,2 -0.8,0.7 -4.9,3.3 -1.6,0.4 z m 28.5,-22.9 -1,-0.2 -2.5,0.1 -0.8,-0.2 -0.3,-0.3 -0.4,-1.1 0,-1.2 1.5,-0.4 1.9,0 2.2,-1.3 4.8,-0.6 0.8,0.3 0.7,0.7 -0.2,1 -2.6,1.4 -1.8,2.5 -1.1,0.5 -1.3,-1.1 z m 4.8,0 1.9,-1.2 2,0 1.6,0.6 0.5,1 0.1,0.6 -0.9,0.8 -2.9,0.3 -1.2,0.3 -2.3,-0.9 -0.2,-0.5 1.3,-1 z m -17,4.4 -0.5,-0.3 -0.6,0 -1.5,-0.7 0.2,-1.2 0.6,-0.9 1.9,-0.4 2.4,-0.9 1.3,0.1 0.8,0.7 0.1,0.1 -1.9,1.6 -1.1,0.3 -1.7,1.4 z m 9.4,-9.7 -0.8,-0.3 -0.2,-1.7 0.1,-0.6 1.2,-1.3 2.5,-0.9 0.2,0.1 0.5,0.7 0,0.9 -1.9,2 -1.6,1.1 z m -13.8,20.2 -0.1,-0.4 0.2,-0.9 1,-2.8 2.6,-1.7 0.7,-0.3 0.7,0.1 -0.2,1.8 -1.6,0.4 -1.6,2.2 -1.8,1.6 z m 10.9,-17.6 -1.2,-0.3 -0.3,-0.5 0.9,-1 0.7,-4 0.9,-1.2 0.3,0.1 0.1,0.3 -0,2.5 0.6,1.9 -0.3,0.9 -1,0.4 -0.6,0.8 z m -14.8,10.2 -0.3,-0.2 0.1,-0.6 0.6,-0.4 1.2,-1.7 0.8,-1.5 0.7,-0.7 1.4,-0.5 -0.2,1.5 -0.4,1 -1.7,1.7 -2.2,1.5 z m 13.9,-7 -0.6,-0.1 -0.8,-0.7 -1,-1.6 -0.1,-0.4 0.2,-0.3 0.8,-0.6 1.9,0.8 0.3,0.4 0.2,2.1 -1,0.4 z m -5.4,30.6 -0.7,-0.1 -0.9,-0.5 -0.7,0.5 -0.8,-0.3 -1.7,-1.7 0,-0.6 1.3,-0 3.1,1.3 0.3,1.5 z m -21.1,-5.5 0,-1 -0.2,-0.3 0.6,-1 2.4,-0.9 0.8,0.4 0.9,0.9 -0.3,0.3 -1,0.5 -2.5,0.4 -0.6,0.7 z m 12.7,-6.7 -0.2,-0 0,-0.3 0.5,-0.9 1.8,-1.6 0.4,-1.2 0.1,-1.3 0.2,-0.3 0.3,0.4 0,1.5 -0.9,2.7 -0.6,0.6 -1.7,0.5 z m 6.3,-9.9 1.6,-3 0.9,-0.2 0.7,0.2 0.3,0.9 -0.6,0.7 -2.9,1.4 z m 31.4,19 -0.8,-0.3 -0.3,-1.1 1,-1.7 1.1,-0.3 0.2,0.1 -0,0.7 -0.7,2.2 -0.4,0.4 z m -33.5,-19.5 -0.5,-0.2 0.3,-2 1.3,-1.8 0.2,0 1.3,0.9 -0,0.2 -1.6,0.6 -1.1,2.2 z m 2.2,5 0.7,0 -0.4,0.5 -0.9,0.3 -0.1,1.1 -0.8,0.7 -1.7,0.8 -0.2,-0.2 0.3,-0.8 0.5,-0.6 1.7,-1.7 0.9,-0.1 z m -22.6,10.2 -0.6,-0.2 -0.1,-0.3 0.4,-0.4 3.6,-1.6 0.5,0.7 -0,0.2 -1.4,0.7 -2.5,0.9 z m 63.5,-4.8 -1,-0.2 -0.8,-0.8 0.9,-1.2 1.3,-0 0.2,1.2 -0.1,0.6 -0.5,0.5 z m -37.2,-18.9 -2.4,0.7 -0.6,0 -0.2,-0.2 1,-1 1,-0.5 1,0.2 0.4,0.3 0.1,0.2 -0.1,0.2 -0.4,0.1 z m -5.3,8.6 -0.1,-0.8 0.2,-0.5 2.5,-1.5 -0.9,2 -0.8,0.6 -0.9,0.1 z m 2.1,4.5 -0.5,-0.1 -0.1,-0.2 0.8,-1.5 1.2,0 -0.1,1.4 -1.3,0.5 z m 28,15.8 -0.3,-0.2 0.9,-1.6 0.7,-0.4 0.2,0.8 0.5,0.4 -0.3,0.5 -0.4,0.3 -0.6,-0.2 -0.7,0.4 z m -26.7,-23.3 -0.9,-0.1 0,-0.2 2.4,-1.8 0,1 -0.2,0.6 -0.2,0.3 -1.1,0.2 z m 67.5,10.2 -0.4,-0.5 0.2,-0.8 1,-0.9 0.2,0.1 0.2,1.8 -1.3,0.3 z"],"PB":["Paraíba","m 610.7,199.4 -2.5,-2.1 -0.8,-0.3 -2.6,-0.2 -2.3,1.1 -1.5,1.3 -0.5,1.8 -1.9,1 -2,0.5 -1.1,-0 0,0.6 -0.8,0.5 -2.2,0.3 -3.9,-0.3 -1.6,0.9 -0.6,0.6 -1.8,0.1 -0.9,0.7 -0.5,0.8 0.4,0.7 0,0.5 -0.4,0.5 -1.8,1.5 -1.3,0.2 -1.6,0.8 -1.6,-0.8 -0.9,-0.9 -0.3,-2.2 0.2,-0.5 -0.2,-0.3 -1.1,-0.3 -0.4,0.3 -1.5,0.2 0,-0.5 2.5,-2.6 0.2,-0.4 -0.7,-1.9 -0,-0.5 0.4,-0.8 3,-1.1 0.1,-0.3 -0.5,-1.4 -3.5,-1.9 -1.5,0.4 -2.2,1.3 -0.9,1.5 -1.5,0.9 -1.1,0.3 -2.7,1.9 -1.5,1.6 -1.6,0.2 -2.6,1 -0.8,-0.3 0.1,-0.7 -0.6,-1.2 -0.4,-0.1 -0.9,0.7 -1.5,0.3 -1,-0.3 -1.4,-1.9 -0.4,-0.1 0,0 -0.2,-0.2 1.2,-1.1 1.6,-3.5 -0.3,-1.2 -0.7,-0.1 -1.2,-0.9 0,-1.7 -0.3,-0.7 -0.6,-0.3 -0.2,-0.4 0.1,-0.9 0.2,-0.4 1.1,-0.6 0.7,-1.3 -0.5,-1.3 1,-3 0.8,-1.1 0.1,-0.5 0,0 0.6,-0.5 1.9,1.6 0.9,0.4 2.9,0.6 1.2,-1.1 3.2,-1.7 0.8,-0.7 0.1,-1 0.4,-0.9 3.2,-1.2 1.4,-0.1 3.3,-1 0.6,0.1 0.5,0.4 0,1.2 -3,3.2 -0.4,1 -0.4,1.7 -0.4,0.4 -0.8,0.2 -0.2,0.3 -0.1,1.7 3.5,0.5 0.3,0.2 0.3,1.4 0.3,0.2 3.1,-1.3 1.8,-0.1 1.9,0.3 0.9,1.2 -0.5,1.5 0.8,0.7 2.4,-0.9 0.5,-0.7 0.6,-1.2 -0.5,-0.9 -0.2,-1.4 0.5,-0.6 1,0.3 -0.5,-1.5 -0.7,-0.8 0.3,-1.5 1.8,-1.4 1.4,-0.1 0.4,0.4 -0.1,1 0.6,0.5 3.4,0.4 0.5,0.3 5.8,-0.4 2.2,0.3 2.5,1.1 1,-0.4 3.5,0.2 0.9,-0.2 0,0 0.1,2.4 1.4,4.4 0.1,0.6 -0.2,0.9 -0.4,0.5 -0,0.9 0.6,-0.7 0.5,-1.5 0,2 0.6,1 -0.3,5.2 -0.4,0.6 z"],"PR":["Paraná","m 397,499.7 -5.2,-0 -0.3,0.4 -1.7,0.2 -0.8,-0.1 -0.1,-0.4 -1.6,0.6 -1.4,1.4 -3.4,2.1 -1.4,-0.2 -1.2,-0.6 -3.1,-2.6 -1,-0.4 -0.8,-0 -2.8,0.7 -2.3,0.2 -0.8,-0 -1.4,-0.8 -1.1,0.1 -1.5,0.7 -0.6,1.5 -0.7,0.9 -1.9,1 -3.6,-0.4 -2,1.1 -0.7,0.8 -0.7,1.6 0.8,3 -0.9,0.9 -0.9,0 -0.8,0.4 -0.2,0.5 -1.3,-1.9 -4.2,0.1 -3.8,-0.4 -1.6,-1.2 -0.2,-0.4 -1,-0.6 -4.3,-0.4 -5.3,-1.7 -2.3,0.6 -2.7,-0 -2,-1.4 -0.3,-0.5 -1.1,-0.2 -0.5,-0 -0.7,0.4 -3.6,-0 0,0 -0.2,-1.2 -2.5,-4.2 0,-2.6 -1,-2.9 -3.4,-2.4 -1.1,1.1 -2.1,-0.1 -1.1,0.4 -1.1,0.9 -1.5,-1.1 -0.8,0.1 -0.3,-2.2 0.7,-1.6 1.1,-1.3 1.2,-2.2 0.1,-0.3 -0.5,-0.8 0,-1.2 0.9,-3.6 1.3,-3 -0.2,-2.3 1.3,-2.4 -0.2,-1 -0.8,-0.9 -0.3,-1.6 0.7,-1.1 0.8,-0.5 0,0 2.4,-1.6 0.4,-0.8 1.6,-7.9 0.3,-0.3 1.1,-0.3 1.7,-1 0.7,-0.7 1.4,-3.6 -0,-1.1 0.9,-2.3 1.1,-0.8 5.4,-2.3 0,0 3.3,-2.3 3.8,0.7 4,-0.1 3.3,0.3 1.2,-0.6 0.3,-0.6 0.7,-0.4 1.2,0.3 1.5,0.8 2.5,0.5 2.6,1.1 1.3,0.1 1.1,-0.5 2.6,-0 0.8,1 1.8,0.8 3.5,0.8 0.6,0.5 0.7,1.3 1.7,0.1 0.4,-0.3 1.6,0.1 0.7,0.5 5.3,0.1 3,-0.8 1.1,1.6 3.6,2.8 0.9,1.8 0,2.7 -0.4,0.6 -0.2,0.8 0.4,1.8 1.3,1.5 -0.1,1.8 -0.4,0.6 1.5,3 1.2,1.1 0.7,0.3 0.5,0.7 -0.1,0.9 0.9,2 0.6,0.3 0.2,0.4 -0.2,1.1 -1.3,2.1 0.3,2 0.6,0.4 1,0.2 2.4,-0.1 3.4,-0.5 0.5,0.4 1.6,-0.2 1.6,0.1 1.6,1.3 -0.1,0.4 -0.9,0.7 -0.7,3.3 0.3,0.8 1.1,0.5 0.7,-0.8 1.1,-2.8 0.8,-0.2 2.1,0.6 -0.4,1.9 0.7,3.3 1.4,0.6 0.2,1.3 0,0 -1.4,1 -0.6,1.5 -0.6,-0.1 0.3,-1.9 1.4,-0.9 -1.4,0.3 -0.9,0.5 -0.9,-0 -0.3,-0.4 -0.6,-0.2 -0.5,0.4 -0.3,0.9 0.5,0.8 -0.7,1 -0.3,0.1 -2.5,-0.5 -0.8,-0.5 -0.5,0.1 -0.2,0.9 0.3,0.4 1.6,0.6 1.4,-0.2 2.1,0.6 0.3,0.5 -1,0.7 -1.5,2.8 -1.2,0.8 -2.4,0.6 -0.2,0.5 3,-0.2 0.1,1.2 z"],"PE":["Pernambuco","m 558.5,227.5 -1.2,-3 -0,-0.9 -2.1,-0.9 -0.5,-0.4 -0.5,-0.8 0.6,-0.9 -0,-0.6 -0.5,-0.3 -1,0 -0.4,0.4 -0.3,1.7 -0.4,0.1 -0.4,-0.3 -0.5,-1.6 -1.6,-1.1 -3,-0.4 -2.4,-0.8 -1.4,-0.8 -0.8,-1.4 -1.5,-0.6 -0.6,0.1 -2.5,1.5 -1.6,0.4 -0.8,2 -2.2,0.5 -0.3,0.2 0.2,1.4 -0.2,0.6 -1.1,1.2 -2.4,1 -0.6,-0.1 -0.8,-0.5 -0.8,0.2 -0.5,0.9 -0.8,3.6 -2.9,0.9 -0.8,0.9 -1,0.2 -1.8,-0.6 0.9,-1.7 -0.3,-2 -2.2,-0.9 -0.7,-1.9 0.1,-2.7 -0.4,-0.5 -2.8,-1.4 -2.2,-0.3 -1.2,0.3 -0.9,-0.4 0,0 2.6,-1.3 2,-1.7 0.5,-0.9 2.3,-1.3 1,-0.3 3.9,-3.9 0.7,-1.8 0.1,-2.3 -0.3,-0.5 -1.6,-1.6 0.1,-2.2 -0.6,-1.1 -0.1,-0.9 0.1,-0.5 0.5,-0.3 1.8,-0.2 0,0 4.9,0.2 0.9,0.2 1.6,-0.2 2.1,-0.8 1.3,-0.1 3.1,0.4 2.9,1.9 1.8,0.8 0.5,1 1,1.1 1.4,0.5 0.8,0.6 0.6,1.6 1.6,-0.1 1.5,-2.3 1.1,-0.8 1.6,-0.5 0,0 0.4,0.1 1.4,1.9 1,0.3 1.5,-0.3 0.9,-0.7 0.4,0.1 0.6,1.2 -0.1,0.7 0.8,0.3 2.6,-1 1.6,-0.2 1.5,-1.6 2.7,-1.9 1.1,-0.3 1.5,-0.9 0.9,-1.5 2.2,-1.3 1.5,-0.4 3.5,1.9 0.5,1.4 -0.1,0.3 -3,1.1 -0.4,0.8 0,0.5 0.7,1.9 -0.2,0.4 -2.5,2.6 -0,0.5 1.5,-0.2 0.4,-0.3 1.1,0.3 0.2,0.3 -0.2,0.5 0.3,2.2 0.9,0.9 1.6,0.8 1.6,-0.8 1.3,-0.2 1.8,-1.5 0.4,-0.5 -0,-0.5 -0.4,-0.7 0.5,-0.8 0.9,-0.7 1.8,-0.1 0.6,-0.6 1.6,-0.9 3.9,0.3 2.2,-0.3 0.8,-0.5 0,-0.6 1.1,0 2,-0.5 1.9,-1 0.5,-1.8 1.5,-1.3 2.3,-1.1 2.6,0.2 0.8,0.3 2.5,2.1 0,0 0.9,0.2 0.6,1.2 -1.3,1.7 -0.1,0.6 0,0.5 0.7,0.4 0.3,0.5 0.2,1.1 -2,6.4 -3.2,8.9 0,0 -0.3,-0.2 -2.9,-0.3 -1.9,-0.8 -1.5,0.2 -2.6,1.3 -2.2,-0.8 -2,0.2 -1.6,1.2 -0.1,0.5 -2.2,2.3 -1.8,1.1 -1.2,-0.1 -1.9,1.1 -1.2,0.1 -3.1,-0.3 -2.5,0.7 -1.9,-0.5 -1.8,-1.1 -1.9,-2.1 -2.5,-2 -1.1,0.1 -1.7,-0.3 -1,-1.2 -0.8,0.6 -0.1,0.7 -2.4,3.3 -2.2,0.8 -0.6,1.1 z"],"PI":["Piauí","m 506,127.2 1.3,0.1 0.7,-0.2 2.2,0.5 1,0.8 0.3,0.6 0,0 -0.1,0.8 -1.1,1.9 -1.6,2 -0.2,1.5 0.3,1.3 1.8,4.7 3.1,6.4 0.4,1.7 1.4,1.6 -0,0.8 -0.7,1.4 0.8,3.9 -0.5,1.6 1,2 0.6,3 -0.6,1.6 -0.8,0.6 0.9,0.7 0.1,0.4 0.9,8.2 -0.2,0.5 0.8,2.6 1.1,5.2 1,2.7 1.3,0.7 2.6,0.5 0.8,1.2 -0,0.7 -1.5,2.2 -1.1,3.1 0.1,1 0.7,0.7 -0.1,1.3 0,0 -1.8,0.2 -0.5,0.3 -0.1,0.5 0.1,0.9 0.6,1.1 -0.1,2.2 1.6,1.6 0.3,0.5 -0.1,2.3 -0.7,1.8 -3.9,3.9 -1,0.3 -2.3,1.3 -0.5,0.9 -2,1.7 -2.6,1.3 0,0 -0.5,1.2 -1.5,2.3 -1.1,0.7 -0.8,-0.2 -2,0.4 0.1,2.4 -1.9,1.8 -0.3,-0.1 -0.6,-0.6 -2.2,-0 -0.8,1 -0.8,0.4 -2.7,0.3 -1.5,1.3 -0.8,1.2 -1.7,0.1 -1.5,0.6 -3,0.1 -0.8,-0.3 -0.2,-0.3 0.1,-0.7 -1.7,-1 -1.3,-0.4 -1.4,0.6 -2.1,0.4 -0.3,-0.2 -0.4,-0.9 -1.5,-0.5 -1.9,0 -3.2,1.6 -0.1,0.9 2.2,4.4 0.1,1.1 -0.3,2.6 -0.2,0.9 -0.7,0.9 -3,5 -3,2.4 -1.4,0.4 -1.5,-0.5 -1.3,-0.2 -2.2,0.8 -1.2,0.9 -0.7,0.9 -1.1,0.4 -0.8,1.4 -0.3,0.2 -2.1,-0.2 -1.8,0.5 -4.2,-1.9 -1.8,-2.5 -0.5,-2.2 -0.7,-1 -1.4,-1.3 -2.3,0 0,0 -2.9,-0.2 0,0 0.1,-1.9 0.3,-1.1 1.1,-2.5 0.1,-6.4 0.8,-1.4 0,-0.5 -1.7,-3.1 -0.5,-3.2 -0.7,-1.9 0.7,-2 1.7,-1.4 1.2,-2.5 0.1,-1.5 0.3,-0.8 0.3,-0.2 1.4,-2.7 0.6,-2.3 0.4,-3 1,-3 2.1,-1.9 2.7,-0.8 2.6,-0.3 1.1,-0.4 1.7,-1.5 1.1,-0 1.3,-0.5 2.9,-2.6 2.3,-0.9 2,-2 0.6,-0.9 0,-0.5 1.9,-1.9 0.5,-0.2 0.8,-0.2 0.2,0.3 1.1,-0.3 1,-0.6 1.5,-0.2 1,0.2 2.5,1.8 1.5,-0.1 2.4,-0.9 0.8,-0 0.7,0.3 2.3,-0.3 1.2,-1.3 0.5,-1.5 0.1,-1.2 0.3,-0.4 0.4,-2.2 -0.1,-0.8 -0.2,-0.5 -1.6,-0.9 -1.8,-2 -0.5,-2.3 -0.1,-2.1 0.2,-2.5 4.1,-4.4 0.2,-0.6 0.1,-2.4 -0.6,-3 -1.6,-2.8 1.1,-2.9 0.3,-1.5 -0.4,-1.3 -1.2,-0.8 -0.3,-1.9 0.8,-1.1 0.6,-0.2 0.8,-2 1.9,-1.9 0.9,-1.8 -0,-1.8 2.9,-3.4 0.8,0.2 3.3,-0.5 4.1,-4 1.8,-2.3 0.4,-1.5 -0.6,-0.5 -0.2,-0.7 0.5,-1.4 0,0 0.7,0.1 1.5,0.9 0.5,0.5 -0.1,0.3 z"],"RJ":["Rio de Janeiro","m 468.6,450.5 -0.1,-0.8 0.4,-0.3 3.2,0.2 2.6,-0.6 -2.5,-1.6 -1.4,-0.5 -2.8,0.7 -1.4,1.6 -1,0.3 -0.7,-0.1 -1.4,-2.1 -0.5,0 -0.9,0.4 -1,1.1 -3.1,0.8 -0.3,0.9 -0.2,1.9 2.2,0.1 1.1,1 -1.1,1.1 -0.9,-0.2 -1.4,0.2 0,0 -0.5,-0.3 -1.6,-1.7 -0.1,-0.4 1.1,-3.5 1.1,-1.1 2.4,-1 0.5,0.1 2.8,-0.4 1.5,-0.7 1.6,-2.1 -0.8,-1.6 -1.7,-0 -3.1,0.5 -1.8,-0.4 -1.2,-1.6 -0.6,-1.2 -1.3,-0.5 0,0 0.7,-0.5 2.4,-0.7 2.9,-1.3 2.6,-0.2 0.5,0.3 1.7,-0.8 1.1,-0.8 4.1,-1.8 0.5,-0.1 0.4,0.3 3.2,-0.1 1.2,-0.2 1.6,-0.9 0.6,-0.1 2.5,0.3 0.5,0.2 -0,0.5 1.4,-0.2 9.5,-4.5 2.5,-1 0.2,-0.5 -0.3,-0.6 -1.4,-0.1 0.1,-0.8 1.9,-3.7 2.4,-6 -0.7,-0.7 0.6,-0.5 1.2,-0.3 2.5,-2.4 0,0 1.9,0.8 0.7,4.7 2.5,1.1 4.3,1 3,-0.4 1.6,1.1 0,0 -0.1,1.3 -0.9,1.6 -0.2,2.1 1.1,6.8 -0.5,0.7 -3.1,1.8 -6,1.9 -2.8,1.7 -3.5,3.7 -0.1,1.7 0.3,1.2 -0.2,1.6 -0.7,1.5 -1.8,0.5 -6.5,-0.2 -5.8,0.7 -2.4,-0.5 -0.5,-0.4 -0.1,-0.7 1,-1.5 0.7,-1.4 -0.1,-0.6 -0.8,-0.2 -2.8,1.1 -0.3,0.7 0.3,0.8 1.4,1.2 0.2,1 -0.6,0.5 -1.6,0.5 -1.6,-0 -8,1.1 -1.5,0.5 z m -5.1,2 -0.7,-1 2.1,-1.6 1.9,0.9 0.4,0.7 -2.5,0.5 -0.4,-0.3 -0.5,0 -0.4,0.7 z"],"RN":["Rio Grande do Norte","m 609.6,183.2 -0.9,0.2 -3.5,-0.2 -1,0.4 -2.5,-1.1 -2.2,-0.3 -5.8,0.4 -0.5,-0.3 -3.4,-0.4 -0.6,-0.5 0.1,-1 -0.4,-0.4 -1.4,0.1 -1.8,1.4 -0.3,1.5 0.7,0.8 0.5,1.5 -1,-0.3 -0.5,0.6 0.2,1.4 0.5,0.9 -0.6,1.2 -0.5,0.7 -2.4,0.9 -0.8,-0.7 0.5,-1.5 -0.9,-1.2 -1.9,-0.3 -1.8,0.1 -3.1,1.3 -0.3,-0.2 -0.3,-1.4 -0.3,-0.2 -3.5,-0.5 0.1,-1.7 0.2,-0.3 0.8,-0.2 0.4,-0.4 0.4,-1.7 0.4,-1 3,-3.2 -0,-1.2 -0.5,-0.4 -0.6,-0.1 -3.3,1 -1.4,0.1 -3.2,1.2 -0.4,0.9 -0.1,1 -0.8,0.7 -3.2,1.7 -1.2,1.1 -2.9,-0.6 -0.9,-0.4 -1.9,-1.6 -0.6,0.5 0,0 -0.7,0.4 -0.6,-0.2 0.3,-2 1.4,-2.2 0.8,-0.9 0.5,-0.1 0.8,0.5 1,-0.3 0.6,-1.1 1.5,-1.5 1.4,-2.4 -0.1,-0.7 0.7,-1.7 0.9,-0.6 0.8,-1.1 3.3,-6.7 2.6,-2 4.9,-1.6 0,0 0.5,0.8 0.9,0.8 3.1,-0 1.2,0.4 1.7,1.8 1.3,0.5 3.3,-0.3 2.9,0.5 2.5,-0.2 2.3,-0.7 4.5,0.9 1.3,0 1.9,0.9 1,0.8 0.6,0.9 2.3,4.7 0.5,1.8 -0,0.8 1.5,5.4 0.2,1.7 0.7,0.5 1,2.7 z"],"RS":["Rio Grande do Sul","m 322.3,638.8 -0.4,0 -1.9,-1.1 -0.2,-0.5 0.5,-4.3 -0.5,-4.2 0.1,-1.1 0.6,-1.2 2.8,-2.4 0.8,-1.6 2.3,-2.6 -1.5,-1.6 -1.1,-0.6 -2.2,-0.6 -2.3,-2.2 -1.2,-1.6 -0.1,-1.6 -0.4,-1.2 -1.2,-2 -2.1,-2.2 -0.7,-0.6 -2.4,-1.2 -1.4,0.2 -1.9,-1.5 -1.5,-1.6 -1.2,-0.8 -0.1,-1.7 -1.9,-2.2 -3.3,-0.5 -0.9,-0.5 -1.7,-1.7 -1.8,0.1 -2.2,-1.4 -1.9,-3.7 -1.1,-1.5 -2.5,-2.1 -0.7,0.1 -0.7,1.8 -2.6,2.2 -2.7,0.1 0.1,-2.9 0.4,-1.3 -0.4,-1 -3.6,-4.3 -2.4,-1.8 -2.2,-2.1 -1.8,-2.1 -2.7,-2.2 -1.9,-0.1 -2.1,0.2 -1.1,1.4 -0.1,1 -1,1 -1.1,0 -0.6,-0.5 -3.2,0.1 -0.7,-0.5 -0.2,-0.9 -0.5,-0.2 0.8,-0.2 1,-0.7 2.5,-2.8 0.1,-1.8 0.6,-1.2 0.8,-0.5 1.3,-0.1 0.6,-0.3 0.9,-1 5.5,-6.5 0.6,-1.4 0.2,-1.1 0.8,-1.1 1.2,-0.8 1.4,-0.4 2,-4.2 0.1,-0.6 0.3,-0.4 1.6,-0.9 1.6,-1.8 0.8,-1.1 0.5,-1.3 1.3,-2.1 0.9,-0.3 1.6,0.2 0.6,0.8 0.5,-1.3 -0.2,-0.6 -1.4,-0.8 -0.1,-0.4 0.3,-0.3 1.1,-0.4 0.8,-1 2.8,-0.9 1.1,-1.1 0.1,-0.9 0.8,-0.9 2.2,-1.1 2.5,-0.4 1.8,-1.8 0.1,-1.1 1.3,-2.4 0.3,-0 0.1,0.4 0.3,0.2 1.3,-0.2 2.4,-1.1 2.7,-0.6 1.2,-0.6 2.1,-2.4 0.5,0 0.7,-0.4 1,-1.4 2.3,-0.7 0.3,0.4 0,0 3.5,0.4 3.3,-1.1 0.6,-0.8 1.4,0.6 -0.1,0.9 3.1,-0 1.6,1 2.6,-0.4 1.9,1.1 2.6,-0.4 1.5,0.2 2.8,-0.2 2.3,0.9 2.5,1.4 1,2.4 1.6,0.2 0.1,-0.5 1.8,-0.3 5.6,3.5 1.4,1.6 0.7,-0 1.6,1 3,3.5 1.6,2.2 0.5,1.5 2.2,2.7 1.2,0.6 6.7,1.1 2.1,-0.4 3.4,0.3 0.9,2.3 -2.1,1.6 -1.3,0.4 -0.7,1.9 0.2,2.2 -0.4,1.6 -0.5,1.3 -1.2,0.2 -1.3,1.7 -0,1.4 1.8,1.2 0.3,-0.2 -0.3,-1 0,-1 1.5,-0.8 1.6,0.6 0.7,0.9 1.2,0.8 0.5,-0 0,0 -1.4,1.7 -3.9,7 -4.2,11.6 -6.3,10.5 -5.4,6.7 -6.5,6 -6.1,3.7 -3.1,4.3 -0.2,-0.4 0.7,-1.6 0.3,-2.2 -1.2,-1.7 0.1,-0.4 0.9,-0.2 1,0.4 0.6,0.6 1,0 2.6,-1.4 0.8,-0.7 2.9,-3.7 0.8,-0.7 0.5,0.2 1,-0.2 1.1,-0.8 0.9,-1.3 0.4,-1.5 0.2,-0.9 -0.2,-2.1 0.2,-1.4 1.6,-0.1 0.7,0.3 0.3,0.8 0.3,-0.3 -0.3,-1.4 0.5,-2.1 0.5,-0.6 2.7,-1.6 0.7,-1.1 0.5,-2.8 -0.2,-2.3 0.6,-0.7 0.5,0.8 0.4,0 0.4,-0.4 0.5,-3.1 -0.1,-0.4 -0.9,-1.2 -0.7,-0 -0.3,0.7 0.2,0.4 -0.1,0.6 -0.3,0.2 -1.5,-0 -2,0.4 -0.3,1.6 -0.5,0.1 -0.8,-0.4 0.1,-1.7 -0.8,-0.9 -1,0.3 -0.6,-0.5 -0.7,-1.3 -0.4,-1.4 0.1,-0.6 -0.6,-0.7 -0.6,2.7 0.4,2.2 1.2,2.1 -0.6,0.8 -0.7,2.5 0.4,3 -0.2,0.8 -0.5,-0.4 0.3,-0.2 -0,-0.7 -0.5,-1.3 -0.5,-0.4 -0.5,0.7 -0,1.4 -1.4,3.3 -0.1,1.9 0.2,0.5 -0.7,0.7 -1.6,0.6 -0.6,1.6 -4.1,1.6 -0.7,0.5 -0.5,1.6 -0.1,2.3 -1,2.3 -2.4,1.3 -0.1,1.8 0.5,0.8 0.2,1 -0.9,0.6 -0.2,1.5 0.4,0.6 0.7,-0.1 1.3,0.6 0.1,0.9 -2.1,1.6 -2.3,4.5 -1.9,6.9 -2,4.5 -1.7,2.5 -7.8,7.5 z"],"RO":["Rondônia","m 187.6,291.2 -1.3,-1.4 -0.4,-1.9 -1.6,-0.5 -0.9,0.3 -1.8,0.1 -4.1,-1.8 -0,-0.4 -0.7,-0.6 -1.3,0.6 -2,-1.7 -1.5,-1 -0.9,-1.5 -0.3,-1.4 -1,-0.4 -1.8,1.1 -1.2,-0 -1.4,-0.8 -0.9,-1.3 -3.1,-1.6 -2,-0.2 -1.1,0.5 -0.9,0.8 -1.4,-0.2 -0.3,-0.3 -2.1,-0.5 -3.1,-0.3 -0.8,-0.4 -1.2,-1.2 -0.3,-2 -1.6,-0.5 -1.9,-1 -0.8,-1.7 -0.3,-0.2 -2.7,-0.3 -0.4,-0.3 -0.8,-3.7 -0.9,-0.9 -0.5,1.2 -0.7,-0.3 -0.3,-0.6 0.6,-1.5 -0.8,-1.5 -1.4,-0.4 -1.3,-3.5 -0.2,-1.7 1.6,-2.9 -0.2,-1.7 -1.2,-2 -0.8,-2.2 -0.1,-2.3 0.6,-0.5 0.4,-1.4 1,-1.1 0.4,-1.5 -0.2,-1.5 -0.4,-0.9 -0.1,-1.5 0.5,-1.6 -1.2,-2.2 -1,-0.4 -1.1,1 -0.1,0.5 -0.8,1 -0.6,0 -2.2,-1 -5.2,0.1 -5.6,1.8 -1.7,-0 -1.5,0.5 0,0 -3,-1.3 0,0 3.3,-2.6 1.9,-0.6 1.6,-1.8 0.1,-0.6 -0.2,-1.3 4,0.3 2.9,-0.3 0.7,0.4 2.3,2.3 0.4,-0 1.2,-0.8 0.1,-0.7 0.4,-0.5 1.1,-0.5 0.8,0.1 1.4,-0.4 1.3,-1.2 1.8,-1 0.4,0.1 0.6,2.3 0.7,0.5 0.7,-0.1 2.5,-3.2 -0.3,-1.8 0.5,-0.8 1.8,-1.3 0.5,0 0.8,0.6 1.8,0.1 1.2,-1.1 2.1,-0.4 3.9,0.5 -0.2,-1.5 0.1,-1.8 2.1,-1.2 0.8,-1.1 0.4,-1 -0.2,-0.5 -0.9,-0.7 0.1,-0.7 1.2,-1.6 2.5,-0.5 0.3,-0.2 -0.1,-1.2 1.7,-0.5 1.4,-2.6 10.8,-0.1 2.1,1.1 0.5,0.5 0.8,1.9 1.3,1.3 2.5,1 1.2,3.3 0.5,0.2 1,-0.1 0.6,0.2 0.7,2.9 3.2,1.5 0.7,-0.2 0.5,-1.7 1.9,-1.1 1.4,0.3 0.4,0.4 -0,0.7 0,0 1.4,1 0.6,1.2 -0.8,1.4 -1.3,5 0.1,0.3 0.8,0.5 0.3,0.6 0.1,1.4 0.8,2.3 -0.9,1.7 0.4,1.9 -1,3.5 -0,0.8 0.3,1.8 1.5,2.8 -0.9,9 17.2,0.1 -0.2,0.6 1.2,1.1 3.5,-0.1 1.1,0.1 1.1,0.4 1.4,3.6 -0.2,0.8 -1.4,1.8 -1.4,1.1 -0.1,1.3 0.4,3.2 0.6,0.5 0.9,-0 1.5,3.3 -0,2 0.6,1.5 -0.1,1.7 -0.6,2.2 -1.7,2 -0.5,2.2 -0.6,0.8 -0.4,0.4 -1.6,0.5 -0.9,1.1 -1.4,3.8 -0.5,2.5 -4.1,2.6 -1.5,1.4 0,0 -0.7,-0 -2.6,-1.6 -1.3,-1.4 -7.1,1 -1.3,-0.4 -0.2,-0.3 -3.4,0.7 -0.5,-0.2 -0.5,-1.4 z"],"RR":["Roraima","m 234.9,61.7 1.6,17 0,0 -18.5,-0.1 0,0.7 -2.3,3.3 -1.7,3 -0.1,1.1 -1.1,2.6 -0.1,0.7 0.2,0.7 1.1,1.4 -0,0.5 -0.4,0.4 -2,0.6 -1.4,1.4 -1.2,0.5 -1.8,-0.2 -0.9,-2.5 -1.9,-2 -2.8,-0.9 -1.6,0.1 -0.6,0.9 -2.1,0.7 -1.3,0.7 -1,1.3 -0.8,3 0.4,1.8 -0.2,1.7 -0.8,2.3 0.4,2.1 -2.4,-1 -1.3,0.4 -0.5,-0.1 -1,-2 -1.5,-1.6 -2,-1.3 -0.5,-0 -5,-4.4 0.1,-1.1 1.8,0.3 1.1,-1.3 0.1,-0.6 -1.1,-4.3 -0.6,-0.9 -1.2,-0.8 -0.9,-2.2 -0.3,-5 0.6,-1 0.8,-3 -0.7,-1.6 -0.4,-1.6 1.6,-1.5 -0.1,-0.5 -0.9,-1.1 -0.2,-2.3 -1.7,-4.8 -2.7,-3.7 0.7,-1.5 0.9,-3.3 -0.5,-0.7 -1.9,-0.9 -1.4,-0.1 -0.9,0.2 -1,-0.4 -1.2,-1.2 -0.1,-1 -0.6,-0.1 -1.1,0.4 -0.6,-0 -0.8,-0.3 -0.7,-0.8 0,0 0.3,-0.5 0.2,-2.3 -0.3,-0.2 -3.4,-0.2 -3.8,0.1 -3.3,-0.7 -0.2,-0.6 0.8,-1.8 0.1,-1.5 -0.7,-1.8 -1.9,-3.5 -0.7,-2.1 -0.5,-3.7 0.8,-1.5 -0.1,-1 -1.8,-2 -2.2,-1.1 -2.8,-2.8 -1.1,-1.8 -0.3,-1 -1.1,-0.7 -0.2,-0.4 0,-0.8 0.3,-0.3 0.9,0.1 1.1,0.7 0.9,1.7 0.6,0.1 3.4,-0.5 1.4,0.1 1.9,0.6 0.6,1.2 0.6,1.9 0.5,0.3 1,-0.1 0.7,-0.7 0.9,-0.4 3.2,0.2 0.5,0.1 1.3,1.2 0.6,0.1 0.5,-0.1 0.6,-1.6 1.3,0.1 1.4,0.9 3.9,4.6 1.1,0.6 0.7,0.1 1.5,-0.7 0.7,-1.1 0.1,-0.8 -0.8,-2.8 0.4,-1.7 0.5,-0.3 1.9,-0.1 1,-1.1 1.6,-1.1 0.8,0.1 3.9,1.3 0.6,-0.2 0.8,-0.7 1,-0.3 1.1,0.3 1,-0.2 1.3,-1.3 1,-0.2 1.1,0.2 1.1,-0.1 0.7,-0.8 0.1,-1.4 3,-1.8 2.3,0.2 2.8,-0.4 0.9,-1.1 0.1,-0.7 0.6,-1.1 0.8,-0.1 1.9,-0.9 1.1,-1 1.1,-1.7 -1.2,-3.6 -1.2,-0.4 0.6,-0.2 1.4,0.1 0.8,0.3 3.6,-0.1 1.1,-0.9 0.7,-0.2 1.4,0.4 0.5,1.3 1,0.8 0.5,1.4 -0.7,4.9 -0.7,1.4 -1.2,0.7 0.1,0.8 1.6,0.4 1.6,-0.2 2.4,0.8 1.8,1.1 -0.9,1.4 -0,1.1 2.3,3.4 0.2,1.6 -1.5,2.9 -1.9,1.4 -0.7,1.5 0.3,0.4 0.1,2.2 -1.5,2.4 -0.9,2.8 -0.3,2.6 -0.1,2.7 1,1.9 0.5,1.8 -0,1.4 1.6,1 0.9,0.2 0.1,0.7 -0.5,5.2 0.1,0.7 1.8,0.3 -0.7,1.2 0.5,0.5 2.1,0.7 1.5,1.9 2.7,2.7 z"],"SC":["Santa Catarina","m 379.6,558.3 -0.5,0 -1.2,-0.8 -0.7,-0.9 -1.6,-0.6 -1.5,0.8 -0,1 0.3,1 -0.3,0.2 -1.8,-1.2 0,-1.4 1.3,-1.7 1.2,-0.2 0.5,-1.3 0.4,-1.6 -0.2,-2.2 0.7,-1.9 1.3,-0.4 2.1,-1.6 -0.9,-2.3 -3.4,-0.3 -2.1,0.4 -6.7,-1.1 -1.2,-0.5 -2.2,-2.7 -0.5,-1.5 -1.6,-2.2 -3,-3.5 -1.6,-1 -0.7,0 -1.4,-1.6 -5.6,-3.5 -1.8,0.3 -0.1,0.5 -1.6,-0.2 -1,-2.4 -2.5,-1.4 -2.3,-0.9 -2.8,0.2 -1.5,-0.2 -2.6,0.4 -1.9,-1.1 -2.6,0.4 -1.6,-1 -3.1,0 0.1,-0.9 -1.4,-0.6 -0.6,0.8 -3.3,1.2 -3.5,-0.4 0,0 1.4,-2.9 0.7,-2.1 -0.6,-3.2 0.4,-3.2 -0,-2.5 1,-1.8 0,0 3.6,0 0.7,-0.4 0.5,0 1.1,0.2 0.3,0.5 2,1.4 2.7,0 2.3,-0.6 5.3,1.7 4.3,0.4 1,0.6 0.2,0.4 1.6,1.2 3.8,0.4 4.2,-0.1 1.3,1.9 0.2,-0.5 0.7,-0.4 0.9,-0 0.9,-0.9 -0.8,-3 0.7,-1.6 0.7,-0.8 2,-1.1 3.6,0.4 1.9,-1 0.7,-0.9 0.6,-1.5 1.5,-0.7 1.1,-0.1 1.4,0.8 0.8,0 2.3,-0.2 2.8,-0.7 0.8,0 1,0.4 3.1,2.6 1.2,0.6 1.4,0.2 3.4,-2.1 1.4,-1.4 1.6,-0.6 0.1,0.4 0.8,0.1 1.7,-0.2 0.3,-0.4 5.2,0 0,0 -0.4,1.3 0.5,1.6 -0.1,0.4 -1.5,1.1 -1,-0.5 -0.8,-2.5 -0,1.1 0.6,2.7 1.7,1.7 0.6,0.9 -1,2.3 -0.2,2.3 0.1,0.4 0.8,0.7 0.3,5.9 0.3,0.6 0.4,0.2 0.8,-0.5 0.3,0.7 0.1,0.9 -0.5,0.1 -0.4,-0.3 -1.2,0.6 -0.3,3.8 0.6,2.6 -0.6,0.8 0.3,1.9 0.9,1.9 -0.9,2.3 -0.5,4 -1.7,4.7 -0.3,-0.1 -0.4,-0.8 0.2,-1 -0.9,-1.2 -0.3,0.3 0.2,2.4 1.2,0.8 -0.9,1.7 -1.6,0.7 -4.1,3 -2.8,2.6 -3.8,4.4 -1,1.9 z m 17.9,-26.6 -0.1,-0.5 0.2,-1.8 0.8,-2.4 -0.4,-1.2 0.2,-1 1.4,-0.8 0.2,0.1 0.7,0.9 -0.5,2.6 -0.8,0.9 -0.6,1.2 0.2,1.2 -1.1,0.8 z m -0.5,-24.4 -1.9,-2 2.5,-2.4 0.2,0 0.7,1.1 -0.9,1.3 -0.7,2 z"],"SP":["São Paulo","m 404.8,488.2 -0.2,-1.3 -1.4,-0.6 -0.7,-3.3 0.4,-1.9 -2.1,-0.6 -0.8,0.2 -1.1,2.8 -0.7,0.8 -1.1,-0.5 -0.3,-0.8 0.7,-3.3 0.9,-0.7 0.1,-0.4 -1.6,-1.3 -1.6,-0.1 -1.6,0.2 -0.5,-0.4 -3.4,0.5 -2.4,0.1 -1,-0.2 -0.6,-0.4 -0.3,-2 1.3,-2.1 0.2,-1.1 -0.2,-0.4 -0.6,-0.3 -0.9,-2 0.1,-0.9 -0.5,-0.7 -0.7,-0.3 -1.2,-1.1 -1.5,-3 0.4,-0.6 0.1,-1.8 -1.3,-1.5 -0.4,-1.8 0.2,-0.8 0.4,-0.6 -0,-2.7 -0.9,-1.8 -3.6,-2.8 -1.1,-1.6 -3,0.9 -5.3,-0.1 -0.7,-0.5 -1.6,-0.1 -0.4,0.3 -1.7,-0.1 -0.7,-1.3 -0.6,-0.5 -3.5,-0.8 -1.8,-0.8 -0.8,-1 -2.6,0 -1.1,0.5 -1.3,-0.1 -2.6,-1.1 -2.5,-0.5 -1.5,-0.8 -1.2,-0.3 -0.7,0.4 -0.3,0.6 -1.2,0.6 -3.3,-0.3 -4,0.1 -3.8,-0.7 -3.2,2.3 0,0 0.8,-1.1 0.7,-1.5 1.3,-1.1 7.6,-4.5 1.9,-1.9 1.3,-2.4 1.7,-1.7 0.4,-1.2 1.4,-1 0.3,-1.2 -0.3,-0.8 2,-2.3 1.2,-2.3 0.1,-0.9 -0.3,-1.9 0.2,-0.4 1,-0.5 2.6,-3.6 0.2,-2.9 0.6,-1.7 1,-0.3 0.7,-0.6 2,-2.7 1.2,-1 0.5,-0.2 1.3,-0 1.5,-0.8 0.3,-0.4 0.4,-2.5 0,0 1.2,-1.1 2.1,-1.1 1.9,-0.4 1.4,-1.7 1.5,-0.6 0.8,0.1 1.7,1.6 2.5,0.1 4.3,1 1.7,-0.4 1.6,0.2 2,-0.6 2.2,1.4 1.7,0.8 -0.1,0.9 0.3,1.4 1.2,2.1 0.6,0 0.5,-0.3 0.7,-0.9 0.4,-1.1 0.3,-0.2 0.6,0.1 0.4,0.4 0.2,1 0,2.8 1.2,0.5 0.4,-0.5 -0.3,-2.5 0.5,-1.2 0.5,-0.5 8.2,-0.7 1,-1.2 1.5,1.5 1.1,0.4 2.8,-0.7 0.4,-1 -0.2,-0.5 0.3,-0.6 2.4,-0.1 1.7,0.8 0.8,-0.6 1.3,-0.3 3.3,3.4 0.2,1 -0.6,1 -0.3,2.4 0.6,0.6 1.9,1.2 0.4,1.6 -0.1,0.6 -1.5,2 -0.2,1.9 0.8,0.7 0.3,0.6 0.4,2.2 1.3,1.8 0.8,2 -0,0.8 1.6,-0.1 0.8,-0.3 0.3,-0.4 1,-0.1 3.7,1.3 0.2,0.4 -0.1,1.3 -0.7,2.2 -1.9,2.7 0.3,2.9 -0.2,3.5 -0.5,1.6 0.7,1.6 1.8,1.2 1.8,0.8 0.5,1.7 -1.2,0.7 2,3.3 1.1,0.2 2,-0.2 0.2,0.5 3.6,-1 0.6,0.4 1.3,-0.3 0.8,-1 0.1,-0.8 -0.2,-0.2 0.2,-2.3 1.2,-0.3 0.1,0.3 -0.3,0.5 0,0.5 2.3,0.1 2.4,-0.2 1.8,-0.7 1.2,-1.2 1.9,-1 2.2,-0.2 1.2,-0.7 0,0 1.3,0.5 0.6,1.2 1.2,1.6 1.8,0.4 3.1,-0.5 1.7,0 0.8,1.6 -1.6,2.1 -1.5,0.7 -2.8,0.4 -0.5,-0.1 -2.4,1 -1.1,1.1 -1.1,3.5 0.1,0.4 1.6,1.7 0.5,0.3 0,0 -0.1,0.2 -1.7,0.4 -1.1,-0.8 -1.5,1.1 -0.4,0.7 0.3,0.2 -0.8,0.6 -3.2,1.6 -2.2,0.7 -0.3,0.4 0,1 0.5,1.6 -0.3,0.4 -1.4,0.3 -0.7,-0.6 -1.3,-0.3 -3.1,-0.5 -0.9,0.1 -1.3,0.3 -1.7,0.8 -0.5,0.5 -1.2,2.1 -1.3,0.6 -0.5,-0.1 0.6,-0.5 -0.5,-1.2 -1.2,-0.8 -0.8,1.2 0.3,0.8 -0.3,0.6 -7.6,4.2 -0.9,0.8 -0.3,1.2 -3.3,3 -3.2,1.9 -1.9,0.5 -4.5,3.2 -2.3,2 -0.7,0.1 -0.4,0.6 0.9,0.4 0.7,0.1 0.9,-0.4 0,0.8 -0.6,1.3 -1.3,0.8 -1.1,1.5 z m 44.3,-23 -1.5,-0.7 -1.2,0.2 -0.5,-0.4 0.1,-0.8 0.9,-0.7 1.1,-1.9 0.7,0.2 0.7,0.7 0.1,2.9 -0.5,0.3 z"],"SE":["Sergipe","m 570.2,262 -2.9,0.9 -1.6,-0.6 -0.5,-0.3 -0.5,-0.7 -1.9,-0.9 -0.6,-0.5 -0.1,-0.4 0.3,-0.4 0.1,-1.4 -0.1,-0.4 -1.4,-1.5 -0.5,-1.5 -1.1,-0.7 -1,-1.6 -0,-0.8 0.6,-1.6 0.3,-0.3 1.7,0 1.1,0.8 2.5,-1 0.7,-0.6 0.3,-0.6 -0.8,-2.8 0.1,-0.9 0.7,-1.6 0.1,-3.1 -0.8,-1.1 -2,-1.9 -1.3,-2.5 -0.2,-2.1 0.7,-1.1 0,0 6.5,3 3.7,0.9 5.4,3.1 1.3,2.5 1.8,1.4 1.7,0.8 0.5,0 3.6,2.2 0.6,1.3 0,0 -2.4,0.8 -4.6,2.9 -1,0.9 -1.6,2.2 -0.3,-0 0.1,-1.1 -1.1,-1.8 -1,0.2 0.3,1.2 1.2,0 0.2,0.2 -0.5,2 -1.3,2.1 -0.5,-0.3 -0.4,-0.7 -1,-0.2 0.2,0.7 1.1,0.6 -0.3,1.8 -0.9,1.1 -0.9,2 -0.8,0.1 -0.3,-0.5 0.5,-1.4 0.4,-0.1 0.3,-0.4 0.4,-1 -0.8,-0.4 0.1,0.7 -0.5,1.1 -0.5,0.5 -0.3,1.1 0.3,0.7 -0.3,0.5 z"],"TO":["Tocantins","m 433.6,282.1 -5.4,1.4 -1.7,1.3 -2.6,1.1 -1.6,0 -4.5,1 -2.5,2.1 -1.8,0.9 -0.5,-0.2 -1.5,-2.6 -0.6,-0 -0.5,3.3 -0.7,0.1 -3.4,-0.7 -3.1,-1.5 0.6,-1.6 -0.2,-0.7 -4.5,0.5 -2.8,-0.3 -0.6,0.5 -0.3,1 -0.8,0.8 -1.1,-0.1 -0.6,-3.1 -1.1,-3.7 -1,-1.9 -1.1,-1.3 -1.2,1 -1.5,2.4 -1.6,5.9 -0.6,0.2 -4.1,-1.4 -3.1,-1.7 -3.9,-0.4 -2.2,-1 -2.4,-0.4 0.5,-2.3 1.2,-1.9 0,-1.7 -0.6,0.3 -1.8,2.1 -0.7,1.2 -0.2,1.9 -0.3,0.5 0,0 -0.8,-0 -1,-0.5 -1,-3.3 0.7,-2.8 -0.4,-3 -0.5,-0.6 -0,-1.6 0.5,-3.3 -1.1,-2.2 0.1,-0.5 0.8,-0.9 0.2,-0.9 -1.4,-1.3 -0.1,-0.9 1.9,-6 0,-3 0.5,-3 1.9,-5.3 0.4,-0.3 0.4,-0.8 0.4,-3.1 1.1,-1.2 0.6,-1.9 0.7,-1 0,0 1.6,-3.7 1.1,-4.5 1.1,-1.6 1.2,-1.1 1.2,-1.7 1,-1.9 1.4,-0.9 1.1,-0.2 0.7,-0.8 0.9,-1.5 0.2,-1 1.7,-3.2 1.1,-0.8 1.8,-5.2 0.7,-4 -0.1,-0.3 -0.7,-0.3 -1.7,-1.7 -0.6,-0.9 -0.2,-0.9 0.1,-0.6 1.4,-1.7 1.3,-2.1 -0.1,-2.7 -0.4,-2.2 0.2,-0.3 2.5,-1.8 3.4,-1.1 2.5,-1.2 0.2,-0.5 -0.1,-1.5 0.9,-1.3 1.5,-1.3 1.3,-0.1 0.2,-1.3 -0.3,-1.2 0.2,-0.5 1.5,-0.5 0.6,-0.5 0.9,-2.8 -1,-1.3 -0.1,-1.4 0.3,-0.3 1,-0.1 0.7,-0.4 0.4,-0.7 0,-0.6 -1.3,-1.2 -0.9,-0.1 -0.4,-0.3 -1,-1.7 -1.3,-0.1 -1.9,0.2 -2.3,-0.8 0,0 0.5,-0.6 2.6,-1.9 2,-0.5 0.9,0.1 2.8,1.5 1.4,0.1 0.9,-0.5 1.7,0.3 0.6,0.7 0.1,1 0.3,0.3 1.2,0 3.4,1.4 0.8,1 0.5,3.5 0.6,1.5 -0.2,3.7 0.2,1.1 0.7,1.1 -0,0.4 -1.8,6.2 -0.3,2.4 0.3,1 -0.2,1.6 -1.8,2 -1.8,0.7 -0.2,0.7 1.9,1.3 0.4,-0.3 1.4,0.2 0.2,0.3 0.1,0.9 -0.6,1.2 0.8,1.4 0.9,-0.1 3,4.2 0.9,0.8 2.3,3 2.1,-1.3 4.3,-0.9 1.8,1.2 0.1,1.8 -0.6,3.2 0.4,1.4 -3.4,0.3 -1.3,0.5 -0.6,0.6 -0.7,1.4 -0.7,2.7 0.4,1.3 -2.6,2.5 -0.3,0.7 0.2,0.4 2.1,0.3 0.9,0.7 0.7,1.6 0.1,1.7 0.6,1 3.9,1.9 0.1,0.5 -1.6,1.8 0.1,1.6 2.1,1.6 1,2.9 1.3,2 0.7,0.2 1.8,-0.2 1,0.3 0.8,0.4 0.6,0.8 1.3,0.7 0,0 2.9,0.2 0,0 -0.7,0.7 -0.2,1 -0.6,0.5 -3.8,2 -3.2,2.6 -0.2,0.4 1.3,1.8 -0.4,0.4 -1,0.3 -0.9,0.6 -1.5,3.5 -1,0.7 -0.5,1.2 0.2,0.9 1.9,1.9 3.6,0.7 1.9,1 0.1,0.8 -0.6,0.5 -2,0.8 -0.4,1 0.1,0.5 0.3,0.3 1,-0.2 0.9,0.3 0.6,0.5 0.3,0.6 -1,0.7 -1.1,0.4 -1.9,1.7 -0.2,0.8 -0.1,2.9 0.3,1.2 0.9,0.7 1.1,0.2 0.4,0.2 0.2,0.4 0.1,1.1 -1.4,2.4 z"]}};
+  var CONTA='Logbox';
+  var _m={ chave:'mes', custom:null, marca:'todas', metrica:'fat', sel:null, ordem:'valor', desc:true,
+           cache:{}, regras:null, cfg:null, skus:null, titulos:null, dados:null, carregando:false, iniciado:false };
+  var METRICAS=[['fat','Faturamento'],['ped','Pedidos'],['difal','DIFAL'],['difalPct','DIFAL % da venda']];
+  var NOMES={}; Object.keys(GEO.p).forEach(function(k){ NOMES[k]=GEO.p[k][0]; });
+
+  function esc(t){ return String(t==null?'':t).replace(/[&<>"']/g,function(c){ return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]; }); }
+  function ok(v){ return v!==null && v!==undefined && isFinite(v); }
+  function fR(v){ return ok(v) ? 'R$ '+Number(v).toLocaleString('pt-BR',{minimumFractionDigits:2,maximumFractionDigits:2}) : '—'; }
+  function fR0(v){ return ok(v) ? 'R$ '+Math.round(v).toLocaleString('pt-BR') : '—'; }
+  function fRk(v){ if(!ok(v)) return '—'; var a=Math.abs(v);
+    return a>=1e6 ? 'R$ '+(v/1e6).toFixed(2).replace('.',',')+' mi' : a>=1e4 ? 'R$ '+(v/1e3).toFixed(1).replace('.',',')+' mil' : fR0(v); }
+  function fN(v){ return ok(v) ? Math.round(v).toLocaleString('pt-BR') : '—'; }
+  function fP(v,c){ return ok(v) ? (v*100).toFixed(c===undefined?1:c).replace('.',',')+'%' : '—'; }
+  function br(d){ return d ? d.slice(8)+'/'+d.slice(5,7) : ''; }
+
+  /* ── DIFAL ─────────────────────────────────────────────────────────────── */
+  function difalDe(uf, valor){
+    var cfg=_m.cfg||{uf_origem:'SP', aliq_inter:4}, r=(_m.regras||{})[uf];
+    if(!r || uf===cfg.uf_origem || !(valor>0)) return { difal:0, fcp:0, base:valor||0 };
+    var i=Number(cfg.aliq_inter)/100, p=Number(r.aliquota)/100, f=Number(r.fcp||0)/100;
+    if(!(p>i)) return { difal:0, fcp:valor*f, base:valor };
+    if(r.base==='dupla'){
+      var B=(valor-valor*i)/(1-p);
+      return { difal:Math.max(0,B*p-valor*i), fcp:B*f, base:B };
+    }
+    return { difal:valor*(p-i), fcp:valor*f, base:valor };
+  }
+
+  /* ── leitura ───────────────────────────────────────────────────────────── */
+  async function lerFixos(){
+    if(_m.regras && _m.cfg && _m.skus && _m.titulos) return;
+    var r=await Promise.all([
+      sb.from('difal_regras').select('uf,aliquota,fcp,base,fonte,atualizado_em').order('uf'),
+      sb.from('difal_config').select('uf_origem,aliq_inter').eq('conta',CONTA).limit(1),
+      sbTodas(function(a,b){ return sbP('skus','sku,marca').eq('conta',CONTA).order('sku',{ascending:true}).range(a,b); }, 'mapa/skus'),
+      sbTodas(function(a,b){ return sbP('ml_anuncios_atual','item_id,sku,titulo').eq('conta',CONTA).order('item_id',{ascending:true}).range(a,b); }, 'mapa/anuncios')
+    ]);
+    if(r[0].error) throw new Error('regras de DIFAL: '+(r[0].error.message||r[0].error));
+    _m.regras={}; (r[0].data||[]).forEach(function(x){ _m.regras[x.uf]=x; });
+    _m.cfg=(r[1].data&&r[1].data[0]) || { uf_origem:'SP', aliq_inter:4 };
+    _m.skus={}; (r[2].data||[]).forEach(function(x){ _m.skus[x.sku]=x.marca||null; });
+    _m.titulos={}; (r[3].data||[]).forEach(function(x){ _m.titulos[x.item_id]={ sku:x.sku, titulo:x.titulo }; });
+  }
+  async function lerPeriodo(j){
+    var k=j.ini+'_'+j.fim;
+    if(_m.cache[k] && Date.now()-_m.cache[k].t<5*60000) return _m.cache[k].d;
+    var r=await sb.rpc('ml_mapa_uf',{ p_conta:CONTA, p_de:j.ini, p_ate:j.fim });
+    if(r.error) throw new Error('mapa: '+(r.error.message||r.error));
+    var d=r.data; if(typeof d==='string'){ try{ d=JSON.parse(d); }catch(e){} }
+    _m.cache[k]={ t:Date.now(), d:d||{} };
+    return d||{};
+  }
+
+  /* ── cálculo ───────────────────────────────────────────────────────────── */
+  function marcaDe(l){
+    var t=_m.titulos[l.item_id]||{}, sku=t.sku||l.sku;
+    return sku ? (_m.skus[sku]||null) : null;
+  }
+  function calcular(d){
+    var L=(d.linhas||[]).filter(function(l){ return _m.marca==='todas' || marcaDe(l)===_m.marca; });
+    var porUf={}, porSku={}, tot={ fat:0, ped:0, uni:0, difal:0, fcp:0, fora:0 };
+    L.forEach(function(l){
+      var v=Number(l.valor)||0, D=difalDe(l.uf, v);
+      var u=porUf[l.uf]||(porUf[l.uf]={ uf:l.uf, fat:0, ped:0, uni:0, difal:0, fcp:0, skus:{} });
+      u.fat+=v; u.ped+=Number(l.pedidos)||0; u.uni+=Number(l.unidades)||0; u.difal+=D.difal; u.fcp+=D.fcp;
+      var t=_m.titulos[l.item_id]||{}, sku=t.sku||l.sku||('item:'+l.item_id);
+      var us=u.skus[sku]||(u.skus[sku]={ sku:sku, titulo:t.titulo||'', fat:0, ped:0, difal:0 });
+      us.fat+=v; us.ped+=Number(l.pedidos)||0; us.difal+=D.difal+D.fcp;
+      var s=porSku[sku]||(porSku[sku]={ sku:sku, titulo:t.titulo||'', marca:marcaDe(l), fat:0, fora:0, difal:0, ped:0 });
+      s.fat+=v; s.ped+=Number(l.pedidos)||0; s.difal+=D.difal+D.fcp;
+      if(l.uf!==(_m.cfg||{}).uf_origem){ s.fora+=v; tot.fora+=v; }
+      tot.fat+=v; tot.ped+=Number(l.pedidos)||0; tot.uni+=Number(l.unidades)||0; tot.difal+=D.difal; tot.fcp+=D.fcp;
+    });
+    Object.keys(porUf).forEach(function(k){ var u=porUf[k];
+      u.difalTot=u.difal+u.fcp; u.difalPct=u.fat>0?u.difalTot/u.fat:null; u.ticket=u.ped>0?u.fat/u.ped:null; u.share=tot.fat>0?u.fat/tot.fat:null; });
+    tot.difalTot=tot.difal+tot.fcp;
+    // armazéns de origem (não filtram por marca: a RPC agrega por pedido)
+    var orig={}; (d.origens||[]).forEach(function(o){
+      var k=(o.uf||'?')+'|'+(o.cidade||'?')+'|'+(o.logistica||'');
+      var x=orig[k]||(orig[k]={ uf:o.uf, cidade:o.cidade, logistica:o.logistica, fat:0, ped:0, mesmo:0, dest:{} });
+      x.fat+=Number(o.valor)||0; x.ped+=Number(o.pedidos)||0; if(o.dest===o.uf) x.mesmo+=Number(o.valor)||0;
+      x.dest[o.dest]=(x.dest[o.dest]||0)+(Number(o.valor)||0);
+    });
+    return { porUf:porUf, porSku:porSku, tot:tot, origens:Object.keys(orig).map(function(k){ return orig[k]; }).sort(function(a,b){ return b.fat-a.fat; }),
+             cidades:d.cidades||[], cob:d.cobertura||{}, sync:d.sync||null };
+  }
+
+  /* ── desenho ───────────────────────────────────────────────────────────── */
+  function valorMetrica(u){
+    if(!u) return null;
+    return _m.metrica==='fat'?u.fat : _m.metrica==='ped'?u.ped : _m.metrica==='difal'?u.difalTot : u.difalPct;
+  }
+  function fmtMetrica(v){
+    return _m.metrica==='fat'?fRk(v) : _m.metrica==='ped'?fN(v) : _m.metrica==='difal'?fRk(v) : fP(v,1);
+  }
+  // azul do sistema: do quase-fundo ao brand-ink, com raiz quadrada (SP não apaga o resto)
+  function cor(t){
+    var a=[22,32,43], b=[91,164,236], k=Math.sqrt(Math.max(0,Math.min(1,t)));
+    return 'rgb('+a.map(function(x,i){ return Math.round(x+(b[i]-x)*k); }).join(',')+')';
+  }
+  function desenharMapa(c){
+    var el=document.getElementById('mapa-svg'); if(!el) return;
+    var max=0; Object.keys(c.porUf).forEach(function(k){ var v=valorMetrica(c.porUf[k]); if(ok(v) && v>max) max=v; });
+    var org=(_m.cfg||{}).uf_origem;
+    var h='<svg viewBox="'+GEO.vb+'" role="img" aria-label="Mapa do Brasil por estado"><defs>'
+      +'<filter id="mpGlow" x="-30%" y="-30%" width="160%" height="160%"><feGaussianBlur stdDeviation="6" result="b"/>'
+      +'<feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter>'
+      +'<pattern id="mpOrig" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="6" height="6" fill="#141A21"/><line x1="0" y1="0" x2="0" y2="6" stroke="#2E3A46" stroke-width="2"/></pattern></defs>';
+    var ufs=Object.keys(GEO.p);
+    // o estado selecionado vai por último (borda por cima dos vizinhos)
+    ufs.sort(function(a,b){ return (a===_m.sel)-(b===_m.sel); });
+    ufs.forEach(function(uf){
+      var u=c.porUf[uf], v=valorMetrica(u), semDifal=(_m.metrica==='difal'||_m.metrica==='difalPct') && uf===org;
+      var fill = semDifal ? 'url(#mpOrig)' : (ok(v) && max>0 && v>0 ? cor(v/max) : '#141A21');
+      h+='<path d="'+GEO.p[uf][1]+'" data-uf="'+uf+'" class="mp-uf'+(uf===_m.sel?' on':'')+'" fill="'+fill+'"/>';
+    });
+    h+='</svg>';
+    el.innerHTML=h+'<div id="mapa-tip" class="mp-tip"></div><div id="mapa-rot"></div>';
+    // siglas no centro de cada estado (getBBox só existe depois de desenhar)
+    var svg=el.querySelector('svg'), rot='', vb=GEO.vb.split(' ').map(Number);
+    var PEQ={ DF:1, SE:1, AL:1, PB:1, RN:1, ES:1, RJ:1 };
+    svg.querySelectorAll('.mp-uf').forEach(function(p){
+      var uf=p.dataset.uf, bb=p.getBBox(), x=bb.x+bb.width/2, y=bb.y+bb.height/2;
+      if(uf==='PE'){ x=bb.x+bb.width*0.62; }
+      var u=c.porUf[uf], v=valorMetrica(u);
+      rot+='<div class="mp-rot'+(PEQ[uf]?' peq':'')+'" style="left:'+((x-vb[0])/vb[2]*100).toFixed(2)+'%;top:'+((y-vb[1])/vb[3]*100).toFixed(2)+'%">'
+        +'<b>'+uf+'</b>'+(!PEQ[uf] && ok(v) && v>0 && !(uf===org && _m.metrica.indexOf('difal')===0) ? '<span>'+fmtMetrica(v)+'</span>' : '')+'</div>';
+    });
+    document.getElementById('mapa-rot').innerHTML=rot;
+    var tip=document.getElementById('mapa-tip');
+    svg.addEventListener('mousemove', function(e){
+      var p=e.target.closest('.mp-uf'); if(!p){ tip.style.display='none'; return; }
+      var uf=p.dataset.uf, u=c.porUf[uf], R=(_m.regras||{})[uf]||{};
+      var r=el.getBoundingClientRect();
+      tip.innerHTML='<b>'+esc(NOMES[uf])+' <i>'+uf+'</i></b>'
+        +(u ? '<div><span>Faturamento</span>'+fR0(u.fat)+'</div><div><span>Pedidos</span>'+fN(u.ped)+'</div>'
+          +(uf===org ? '<div><span>DIFAL</span>origem (venda interna)</div>'
+                     : '<div><span>DIFAL estimado</span>'+fR0(u.difalTot)+' · '+fP(u.difalPct,1)+'</div>')
+          : '<div><span>Sem venda no período</span></div>')
+        +(uf!==org && R.aliquota ? '<small>interna '+String(R.aliquota).replace('.',',')+'%'+(Number(R.fcp)>0?' + FCP '+String(R.fcp).replace('.',',')+'%':'')+' · base '+(R.base==='dupla'?'dupla':'única')+'</small>' : '');
+      tip.style.display='block';
+      var x=e.clientX-r.left+14, y=e.clientY-r.top+14;
+      if(x+220>r.width) x=e.clientX-r.left-230;
+      tip.style.left=x+'px'; tip.style.top=y+'px';
+    });
+    svg.addEventListener('mouseleave', function(){ tip.style.display='none'; });
+    svg.addEventListener('click', function(e){
+      var p=e.target.closest('.mp-uf'); if(!p) return;
+      _m.sel = _m.sel===p.dataset.uf ? null : p.dataset.uf;
+      pintar();
+      if(window.innerWidth<=980){ var d=document.getElementById('mapa-det'); if(d) d.scrollIntoView({behavior:'smooth', block:'start'}); }
+    });
+    // legenda
+    var leg=document.getElementById('mapa-leg');
+    if(leg) leg.innerHTML='<span>'+(max>0?fmtMetrica(0):'')+'</span><i style="background:linear-gradient(90deg,'+cor(0.02)+','+cor(0.25)+','+cor(1)+')"></i><span>'+(max>0?fmtMetrica(max):'')+'</span>'
+      +(_m.metrica.indexOf('difal')===0 ? '<em><b class="mp-hach"></b>'+esc(org)+' = origem, sem DIFAL</em>' : '');
+  }
+
+  function kpi(rot, val, sub, cls){ return '<div class="mp-kpi '+(cls||'')+'"><span>'+rot+'</span><b>'+val+'</b><small>'+(sub||'')+'</small></div>'; }
+  function desenharKpis(c){
+    var el=document.getElementById('mapa-kpis'); if(!el) return;
+    var t=c.tot, org=(_m.cfg||{}).uf_origem, cob=c.cob||{};
+    var pior=Object.keys(c.porUf).map(function(k){ return c.porUf[k]; }).filter(function(u){ return u.uf!==org; })
+      .sort(function(a,b){ return b.difalTot-a.difalTot; })[0];
+    var cobPct = cob.valor>0 ? cob.valor_com_uf/cob.valor : null;
+    el.innerHTML=kpi('Faturamento no mapa', fRk(t.fat), fN(t.ped)+' pedidos'+(cobPct!==null&&cobPct<0.995?' · '+fP(cobPct,0)+' do período lido':''))
+      +kpi('Vendido fora de '+esc(org), fP(t.fat>0?t.fora/t.fat:null,0), fRk(t.fora)+' para '+(Object.keys(c.porUf).filter(function(k){ return k!==org; }).length)+' estados')
+      +kpi('DIFAL estimado', fRk(t.difalTot), fP(t.fat>0?t.difalTot/t.fat:null,2)+' do faturamento · '+fP(t.fora>0?t.difalTot/t.fora:null,1)+' do que sai de '+esc(org), 'mp-kpi-difal')
+      +kpi('Estado com mais DIFAL', pior?esc(NOMES[pior.uf]):'—', pior?fRk(pior.difalTot)+' · '+fP(pior.difalPct,1)+' da venda lá':'');
+  }
+
+  function desenharDetalhe(c){
+    var el=document.getElementById('mapa-det'); if(!el) return;
+    var org=(_m.cfg||{}).uf_origem;
+    if(!_m.sel){
+      var L=Object.keys(c.porUf).map(function(k){ return c.porUf[k]; }).sort(function(a,b){ return (valorMetrica(b)||0)-(valorMetrica(a)||0); }).slice(0,8);
+      var max=L.length?(valorMetrica(L[0])||1):1;
+      el.innerHTML='<div class="mp-det-h"><div><span class="mp-eyebrow">Brasil</span><h3>Onde você mais '+(_m.metrica.indexOf('difal')===0?'paga DIFAL':'vende')+'</h3></div></div>'
+        +'<div class="mp-bars">'+L.map(function(u){ var v=valorMetrica(u)||0;
+          return '<button class="mp-bar" data-uf="'+u.uf+'"><span class="mp-bar-uf">'+u.uf+'</span><span class="mp-bar-n">'+esc(NOMES[u.uf])+'</span>'
+            +'<span class="mp-bar-v">'+fmtMetrica(v)+'</span><i style="width:'+(v/max*100).toFixed(1)+'%"></i></button>'; }).join('')+'</div>'
+        +'<p class="mp-hint">Clique num estado no mapa para ver produtos, cidades e o DIFAL de lá.</p>';
+      el.querySelectorAll('.mp-bar').forEach(function(b){ b.onclick=function(){ _m.sel=b.dataset.uf; pintar(); }; });
+      return;
+    }
+    var uf=_m.sel, u=c.porUf[uf], R=(_m.regras||{})[uf]||{};
+    var h='<div class="mp-det-h"><div><span class="mp-eyebrow">'+uf+(uf===org?' · origem das notas':'')+'</span><h3>'+esc(NOMES[uf])+'</h3></div>'
+      +'<button class="mp-x" onclick="mapaSel(null)" title="Voltar para o Brasil">✕</button></div>';
+    if(!u){ el.innerHTML=h+'<p class="mp-hint">Nenhuma venda para '+esc(NOMES[uf])+' no período.</p>'; return; }
+    h+='<div class="mp-det-kpis">'
+      +'<div><span>Faturamento</span><b>'+fR0(u.fat)+'</b><small>'+fP(u.share,1)+' do total</small></div>'
+      +'<div><span>Pedidos</span><b>'+fN(u.ped)+'</b><small>ticket '+fR0(u.ticket)+'</small></div>'
+      +(uf===org ? '<div><span>DIFAL</span><b>—</b><small>venda interna</small></div>'
+         : '<div class="mp-dd"><span>DIFAL estimado</span><b>'+fR0(u.difalTot)+'</b><small>'+fP(u.difalPct,1)+' da venda'+(u.fcp>0?' · FCP '+fR0(u.fcp):'')+'</small></div>')
+      +'</div>';
+    if(uf!==org && R.aliquota) h+='<div class="mp-regra">Interna '+String(R.aliquota).replace('.',',')+'%'+(Number(R.fcp)>0?' + FCP '+String(R.fcp).replace('.',',')+'%':'')
+      +' − interestadual '+String((_m.cfg||{}).aliq_inter).replace('.',',')+'% · base '+(R.base==='dupla'?'dupla (por dentro)':'única')+'</div>';
+    var S=Object.keys(u.skus).map(function(k){ return u.skus[k]; }).sort(function(a,b){ return b.fat-a.fat; }).slice(0,6);
+    h+='<div class="mp-sub">Mais vendidos para '+uf+'</div><div class="mp-lista">'+S.map(function(s){
+      return '<div class="mp-li"><div><code>'+esc(s.sku)+'</code><small>'+esc(s.titulo)+'</small></div><div class="mp-li-v"><b>'+fR0(s.fat)+'</b>'
+        +(uf!==org?'<small>DIFAL '+fR0(s.difal)+'</small>':'<small>'+fN(s.ped)+' ped.</small>')+'</div></div>'; }).join('')+'</div>';
+    var C=(c.cidades||[]).filter(function(x){ return x.uf===uf; }).slice(0,5);
+    if(C.length) h+='<div class="mp-sub">Cidades</div><div class="mp-lista mp-cid">'+C.map(function(x){
+      return '<div class="mp-li"><div>'+esc(x.cidade||'—')+'</div><div class="mp-li-v"><b>'+fR0(x.valor)+'</b><small>'+fN(x.pedidos)+' ped.</small></div></div>'; }).join('')+'</div>';
+    var O={}; (c.origens||[]).forEach(function(o){ var v=o.dest[uf]; if(v>0) O[(o.cidade||'?')+' ('+(o.uf||'?')+')']=(O[(o.cidade||'?')+' ('+(o.uf||'?')+')']||0)+v; });
+    var OK=Object.keys(O).sort(function(a,b){ return O[b]-O[a]; }).slice(0,4), tO=OK.reduce(function(s,k){ return s+O[k]; },0);
+    if(OK.length) h+='<div class="mp-sub">Saiu de qual armazém</div><div class="mp-lista">'+OK.map(function(k){
+      return '<div class="mp-li"><div>'+esc(k)+'</div><div class="mp-li-v"><b>'+fP(tO>0?O[k]/tO:null,0)+'</b></div></div>'; }).join('')+'</div>'
+      +'<p class="mp-hint">Armazéns sem filtro de marca.</p>';
+    el.innerHTML=h;
+  }
+
+  window.mapaOrdenar=function(campo){ if(_m.ordem===campo) _m.desc=!_m.desc; else { _m.ordem=campo; _m.desc=true; } desenharTabelas(_m.dados); };
+  function th(rot, campo, cls){
+    var on=_m.ordem===campo;
+    return '<th class="'+(cls||'')+'" style="cursor:pointer;white-space:nowrap" onclick="mapaOrdenar(\''+campo+'\')">'+rot+'<span class="mp-ord'+(on?' on':'')+'">'+(on?(_m.desc?' ▼':' ▲'):' ↕')+'</span></th>';
+  }
+  function desenharTabelas(c){
+    var el=document.getElementById('mapa-tab'); if(!el||!c) return;
+    var org=(_m.cfg||{}).uf_origem;
+    var mapC={ valor:'fat', ped:'ped', share:'share', ticket:'ticket', aliq:'aliq', difal:'difalTot', difalPct:'difalPct', uf:'uf' };
+    var L=Object.keys(c.porUf).map(function(k){ var u=c.porUf[k]; u.aliq=Number(((_m.regras||{})[k]||{}).aliquota)||0; return u; });
+    var campo=mapC[_m.ordem]||'fat', dir=_m.desc?-1:1;
+    L.sort(function(a,b){ var x=a[campo], y=b[campo]; if(campo==='uf') return String(x).localeCompare(String(y))*dir;
+      if(!ok(x)) return 1; if(!ok(y)) return -1; return (x-y)*dir; });
+    var corpo=L.map(function(u){ var R=(_m.regras||{})[u.uf]||{};
+      return '<tr class="'+(u.uf===_m.sel?'mp-tr-on':'')+'" onclick="mapaSel(\''+u.uf+'\')" style="cursor:pointer">'
+        +'<td data-rot="Estado"><b class="mp-tuf">'+u.uf+'</b> '+esc(NOMES[u.uf]||u.uf)+'</td>'
+        +'<td data-rot="Pedidos">'+fN(u.ped)+'</td>'
+        +'<td data-rot="Faturamento">'+fR0(u.fat)+'</td>'
+        +'<td data-rot="% do total"><span class="mp-pbar"><i style="width:'+((u.share||0)*100).toFixed(1)+'%"></i></span>'+fP(u.share,1)+'</td>'
+        +'<td data-rot="Ticket">'+fR0(u.ticket)+'</td>'
+        +'<td data-rot="Alíquota">'+(u.uf===org?'<span class="mp-mut">origem</span>':(String(R.aliquota||'—').replace('.',',')+'%'+(Number(R.fcp)>0?' +'+String(R.fcp).replace('.',','):'')+' <span class="mp-mut">'+(R.base==='dupla'?'dupla':'única')+'</span>'))+'</td>'
+        +'<td data-rot="DIFAL">'+(u.uf===org?'—':fR0(u.difalTot))+'</td>'
+        +'<td data-rot="DIFAL %">'+(u.uf===org?'—':'<b class="'+(u.difalPct>=0.15?'mp-alto':'')+'">'+fP(u.difalPct,1)+'</b>')+'</td></tr>';
+    }).join('');
+    var h='<div class="table-wrap"><table class="mp-table"><thead class="hub-thead"><tr>'
+      +th('Estado','uf')+th('Pedidos','ped')+th('Faturamento','valor')+th('% do total','share')+th('Ticket','ticket')+th('Alíquota destino','aliq')+th('DIFAL estimado','difal')+th('DIFAL % da venda','difalPct')
+      +'</tr></thead><tbody class="hub-tbody">'+corpo+'</tbody></table></div>';
+    el.innerHTML=h;
+
+    // DIFAL por SKU: quanto do preço vai em DIFAL quando o produto sai do estado
+    var S=Object.keys(c.porSku).map(function(k){ return c.porSku[k]; }).filter(function(s){ return s.difal>0; })
+      .sort(function(a,b){ return b.difal-a.difal; }).slice(0,20);
+    var es=document.getElementById('mapa-skus');
+    if(es) es.innerHTML = S.length ? '<div class="table-wrap"><table class="mp-table"><thead class="hub-thead"><tr><th>SKU</th><th>Faturamento</th><th>Fora de '+esc(org)+'</th><th>DIFAL estimado</th><th>DIFAL % do faturamento do SKU</th></tr></thead><tbody class="hub-tbody">'
+      +S.map(function(s){ return '<tr><td data-rot="SKU"><code>'+esc(s.sku)+'</code>'+(s.marca?' <span class="mp-marca">'+esc(s.marca)+'</span>':'')+'<div class="mp-tit">'+esc(s.titulo)+'</div></td>'
+        +'<td data-rot="Faturamento">'+fR0(s.fat)+'</td><td data-rot="Fora de '+esc(org)+'">'+fP(s.fat>0?s.fora/s.fat:null,0)+'</td>'
+        +'<td data-rot="DIFAL">'+fR0(s.difal)+'</td><td data-rot="DIFAL %"><b class="'+(s.fat>0&&s.difal/s.fat>=0.08?'mp-alto':'')+'">'+fP(s.fat>0?s.difal/s.fat:null,1)+'</b></td></tr>'; }).join('')
+      +'</tbody></table></div><p class="fin-note">Ponto de partida para preço: esse é o pedaço médio da venda que vai para o estado de destino em DIFAL, além do ICMS de saída.</p>'
+      : '<p class="fin-note">Sem DIFAL estimado no período.</p>';
+
+    // armazéns
+    var eo=document.getElementById('mapa-orig');
+    var tf=c.origens.reduce(function(s,o){ return s+o.fat; },0), foraCD=c.origens.filter(function(o){ return o.uf && o.uf!==org; }).reduce(function(s,o){ return s+o.fat; },0);
+    if(eo) eo.innerHTML = c.origens.length ? '<div class="mp-orig">'+c.origens.slice(0,10).map(function(o){
+        return '<div class="mp-orig-i"><div><b>'+esc(o.cidade||'—')+'</b> <span class="mp-mut">'+esc(o.uf||'')+' · '+(o.logistica==='fulfillment'?'Full':esc(o.logistica||''))+'</span></div>'
+          +'<div class="mp-orig-v"><b>'+fP(tf>0?o.fat/tf:null,0)+'</b><small>'+fRk(o.fat)+' · '+fP(o.fat>0?o.mesmo/o.fat:null,0)+' fica no próprio estado</small></div></div>'; }).join('')+'</div>'
+        +(foraCD>0 ? '<p class="fin-note mp-aviso">'+fP(tf>0?foraCD/tf:null,0)+' do faturamento saiu de armazéns fora de '+esc(org)+'. O cálculo usa '+esc(org)+' como origem de todas as notas, como você informou. Vale confirmar com o contador como sai a nota dessas vendas (e se há DIFAL quando o armazém e o comprador estão no mesmo estado).</p>' : '')
+      : '';
+  }
+
+  function desenharRegras(){
+    var el=document.getElementById('mapa-regras'); if(!el||!_m.regras) return;
+    var org=(_m.cfg||{}).uf_origem;
+    el.innerHTML='<div class="mp-cfg">Origem das notas <input id="mp-cfg-uf" value="'+esc(org)+'" maxlength="2"> · alíquota interestadual <input id="mp-cfg-i" value="'+String((_m.cfg||{}).aliq_inter).replace('.',',')+'" inputmode="decimal">%</div>'
+      +'<div class="table-wrap"><table class="mp-table mp-regras"><thead class="hub-thead"><tr><th>UF</th><th>Alíquota interna %</th><th>FCP geral %</th><th>Base</th></tr></thead><tbody class="hub-tbody">'
+      +Object.keys(GEO.p).sort().map(function(uf){ var R=_m.regras[uf]||{aliquota:'',fcp:0,base:'unica'};
+        return '<tr><td><b class="mp-tuf">'+uf+'</b> '+esc(NOMES[uf])+'</td>'
+          +'<td><input data-uf="'+uf+'" data-c="aliquota" value="'+String(R.aliquota).replace('.',',')+'" inputmode="decimal"></td>'
+          +'<td><input data-uf="'+uf+'" data-c="fcp" value="'+String(R.fcp||0).replace('.',',')+'" inputmode="decimal"></td>'
+          +'<td><select data-uf="'+uf+'" data-c="base"><option value="unica"'+(R.base!=='dupla'?' selected':'')+'>Única</option><option value="dupla"'+(R.base==='dupla'?' selected':'')+'>Dupla</option></select></td></tr>'; }).join('')
+      +'</tbody></table></div>'
+      +'<div class="mp-regras-pe"><button class="perf-select mp-salvar" onclick="mapaSalvarRegras()">Salvar regras</button><span id="mp-regras-msg" class="mp-mut"></span></div>'
+      +'<p class="fin-note">Padrão de 21/12/2026: alíquotas modais de 2026 e a base que cada estado aplica na venda a consumidor final não contribuinte, conforme tabelas públicas — elas divergem entre si em alguns estados (base única × dupla). FCP aqui é só o geral (vale para tudo); FCP de lista de produtos não entra. Confira com o contador e ajuste: o mapa recalcula na hora.</p>';
+  }
+  window.mapaSalvarRegras=async function(){
+    var msg=document.getElementById('mp-regras-msg'); if(msg) msg.textContent='Salvando…';
+    var num=function(v){ var n=Number(String(v).replace(/\./g,'').replace(',','.')); return isFinite(n)?n:null; };
+    var linhas={}, erro=null;
+    document.querySelectorAll('#mapa-regras [data-uf]').forEach(function(i){
+      var uf=i.dataset.uf, c=i.dataset.c, o=linhas[uf]||(linhas[uf]={ uf:uf });
+      if(c==='base') o.base=i.value; else { var n=num(i.value); if(n===null||n<0||n>40) erro=uf; o[c]=n; }
+    });
+    if(erro){ if(msg) msg.textContent='Valor inválido em '+erro+'.'; return; }
+    var cfgUf=String(document.getElementById('mp-cfg-uf').value||'').trim().toUpperCase(), cfgI=num(document.getElementById('mp-cfg-i').value);
+    if(!GEO.p[cfgUf] || cfgI===null || cfgI<0 || cfgI>20){ if(msg) msg.textContent='Origem ou alíquota interestadual inválida.'; return; }
+    var agora=new Date().toISOString();
+    var arr=Object.keys(linhas).map(function(k){ var o=linhas[k]; o.fonte='editado no SellerHub'; o.atualizado_em=agora; return o; })
+      .filter(function(o){ var R=_m.regras[o.uf]||{}; return Number(R.aliquota)!==o.aliquota || Number(R.fcp||0)!==o.fcp || R.base!==o.base; });
+    try{
+      if(arr.length){ var r=await sb.from('difal_regras').upsert(arr,{onConflict:'uf'}); if(r.error) throw r.error; }
+      var r2=await sb.from('difal_config').upsert({ conta:CONTA, uf_origem:cfgUf, aliq_inter:cfgI, atualizado_em:agora },{onConflict:'conta'}); if(r2.error) throw r2.error;
+      arr.forEach(function(o){ _m.regras[o.uf]=Object.assign({}, _m.regras[o.uf]||{}, o); });
+      _m.cfg={ uf_origem:cfgUf, aliq_inter:cfgI };
+      if(msg) msg.textContent=(arr.length?arr.length+' estado'+(arr.length>1?'s':'')+' atualizado'+(arr.length>1?'s':''):'Nada mudou nos estados')+' · '+new Date().toLocaleTimeString('pt-BR',{hour:'2-digit',minute:'2-digit'});
+      pintar();
+    }catch(e){ if(msg) msg.textContent='Não consegui salvar: '+(e.message||e); }
+  };
+
+  function desenharAviso(c){
+    var el=document.getElementById('mapa-aviso'); if(!el) return;
+    var cob=c.cob||{}, s=c.sync||{}, partes=[];
+    var falta=(cob.pendentes||0);
+    if(falta>0) partes.push('Ainda lendo o estado de '+fN(falta)+' pedido'+(falta>1?'s':'')+' deste período ('+fP(cob.linhas>0?cob.com_uf/cob.linhas:null,0)+' prontos). A carga roda a cada 10 min.');
+    if(s && s.ok===false) partes.push('A última leitura falhou: '+esc(String(s.erro||'').slice(0,120)));
+    var hj=window._dashJanela('hoje').ini, d2=new Date(Date.parse(hj+'T12:00:00Z')-2*86400000).toISOString().slice(0,10);
+    if(s && s.cursor && _m.j && s.cursor<d2 && s.cursor<=_m.j.fim) partes.push('A lista de pedidos ainda está sendo carregada a partir de '+br(s.cursor)+': os dias seguintes do período vão aparecer nas próximas leituras.');
+    el.innerHTML = partes.length ? '<div class="mp-banner">'+partes.join(' ')+'</div>' : '';
+  }
+
+  function pintar(){
+    var c=_m.dados; if(!c) return;
+    try{ desenharKpis(c); }catch(e){ console.error('[Mapa] kpis', e); }
+    try{ desenharMapa(c); }catch(e){ console.error('[Mapa] mapa', e); }
+    try{ desenharDetalhe(c); }catch(e){ console.error('[Mapa] detalhe', e); }
+    try{ desenharTabelas(c); }catch(e){ console.error('[Mapa] tabelas', e); }
+    try{ desenharAviso(c); }catch(e){ console.error('[Mapa] aviso', e); }
+    document.querySelectorAll('#mapa-met button').forEach(function(b){ b.classList.toggle('on', b.dataset.m===_m.metrica); });
+  }
+  window.mapaSel=function(uf){ _m.sel=uf; pintar(); };
+  window.mapaMetrica=function(m){ _m.metrica=m; pintar(); };
+  window.mapaMarca=function(v){ _m.marca=v; if(_m.bruto){ _m.dados=calcular(_m.bruto); pintar(); } };
+  window.mapaPeriodo=function(v){
+    var cx=document.getElementById('mapa-custom'); if(cx) cx.style.display = v==='custom' ? 'flex' : 'none';
+    if(v==='custom'){ var de=document.getElementById('mapa-de'), ate=document.getElementById('mapa-ate');
+      if(de&&ate&&de.value&&ate.value){ _m.chave='custom'; _m.custom={ ini:de.value, ate:ate.value }; mapaCarregar(); } return; }
+    _m.chave=v; mapaCarregar();
+  };
+  window.mapaRecarregar=function(){ _m.cache={}; _m.regras=null; mapaCarregar(); };
+
+  window.mapaCarregar=async function(){
+    if(_m.carregando) return;
+    var kp=document.getElementById('mapa-kpis'); if(!kp) return;
+    _m.carregando=true;
+    if(!_m.dados) kp.innerHTML='<div class="fin-loading"><div class="fin-spinner"></div> Montando o mapa…</div>';
+    try{
+      var j=window._dashJanela(_m.chave, _m.custom); _m.j=j;
+      await lerFixos();
+      var d=await lerPeriodo(j);
+      _m.bruto=d; _m.dados=calcular(d);
+      var sub=document.getElementById('mapa-sub');
+      if(sub) sub.textContent=j.rotulo+' · '+j.ini.split('-').reverse().join('/')+(j.ini!==j.fim?' a '+j.fim.split('-').reverse().join('/'):'')+' · Mercado Livre';
+      var sm=document.getElementById('mapa-marca');
+      if(sm && sm.options.length<=1){
+        var ms={}; Object.keys(_m.skus).forEach(function(k){ if(_m.skus[k]) ms[_m.skus[k]]=1; });
+        Object.keys(ms).sort().forEach(function(m){ var o=document.createElement('option'); o.value=m; o.textContent=m; sm.appendChild(o); });
+      }
+      pintar(); desenharRegras();
+    }catch(e){
+      console.error('[Mapa]', e);
+      kp.innerHTML='<div class="fin-cascata"><p class="fin-note">Não consegui montar o mapa. '+esc(String(e&&e.message||e))+'</p></div>';
+    }
+    _m.carregando=false;
+  };
+  window.goMapa=function(){
+    go('mapa', document.querySelector('[data-nav-key="mapa"]'));
+    if(!_m.iniciado){ _m.iniciado=true; mapaCarregar(); }
+    else if(_m.dados) pintar();   // redesenha: o getBBox das siglas precisa da tela visível
+  };
+  window._mapa={ estado:_m, difalDe:difalDe, calcular:calcular };
+})();
+</script>
+
 <style id="ol-v3">
 /* ═══ OfficeLed v3 — acabamento do Dashboard (21/12/2026) ═══
    Vem por último e usa seletores mais específicos: os temas ol26/ds são
@@ -19759,6 +20338,25 @@ html body #page-home .home-agenda-empty{ background:var(--card); border:1px dash
 
 /* Saúde da conta: cartão com o mesmo raio dos outros */
 html body #page-home #dash-saude > *{ border-radius:14px !important; }
+
+/* Estética v3 (21/12): brilho azul suave, degradês e minigráficos — sem trocar a cor da marca */
+@media (min-width:769px){
+  html body #page-home.active{ background:
+    radial-gradient(900px 460px at 22% -60px, rgba(44,123,212,.13), transparent 70%),
+    radial-gradient(700px 380px at 92% 0px, rgba(91,164,236,.05), transparent 70%); }
+}
+html body #dash-kpis .kpi-hero{ box-shadow:0 1px 0 rgba(255,255,255,.05) inset, 0 30px 70px -40px rgba(44,123,212,.55) !important;
+  background:radial-gradient(70% 120% at 0% 0%, rgba(44,123,212,.14), transparent 60%), linear-gradient(180deg,rgba(255,255,255,.03),rgba(255,255,255,0) 60%) var(--card) !important; }
+html body #dash-kpis .kpi-hero .kpi-v{ text-shadow:0 0 40px rgba(91,164,236,.28); }
+html body #page-home .kpi-grid-alto .kpi{ position:relative; overflow:hidden; display:flex; flex-direction:column;
+  box-shadow:0 1px 0 rgba(255,255,255,.04) inset !important; }
+html body #page-home .kpi-grid-alto .kpi.kpi-sel{ box-shadow:inset 0 0 0 1px rgba(91,164,236,.55), 0 20px 50px -30px rgba(44,123,212,.7) !important; }
+.kpi-spark{ position:relative; height:40px; margin:14px -2px 0; pointer-events:none; }
+.kpi-spark svg{ position:absolute; inset:0; width:100%; height:100%; overflow:visible; }
+.kpi-spark-l{ fill:none; stroke:var(--brand-ink); stroke-width:1.8; stroke-linejoin:round; stroke-linecap:round; vector-effect:non-scaling-stroke; }
+.kpi-spark i{ position:absolute; width:7px; height:7px; margin:-3.5px 0 0 -3.5px; border-radius:50%; background:var(--brand-ink); box-shadow:0 0 0 3px rgba(91,164,236,.18), 0 0 10px rgba(91,164,236,.7); }
+html body #page-home .dash-lucro, html body #page-home .dash-graf, html body #page-home #dash-saude > *{ box-shadow:0 1px 0 rgba(255,255,255,.04) inset !important; }
+@media (max-width:768px){ .kpi-spark{ height:32px; } }
 
 /* Herói: minigráfico do faturamento por dia, à direita (só em tela larga) */
 #dash-kpis .kpi-hero{ position:relative; overflow:hidden; }
