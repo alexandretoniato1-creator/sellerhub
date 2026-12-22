@@ -1407,8 +1407,8 @@ td[contenteditable]:focus::after { display:none; }
       <div class="sec-title" style="margin-top:28px">Saúde da conta</div>
       <div id="dash-saude"></div>
 
-      <div class="sec-title">Pontos de atenção</div>
-      <div id="dash-atencao"></div>
+      <!-- "Pontos de atenção" saiu do Dashboard em 21/12/2026 a pedido do Ale (quase não olhava).
+           As regras continuam valendo para o LED e o Mural. -->
     </div>
 
     <!-- ═══ ADS — o que o OfficeLed tinha no banco e não mostrava ═══════════
@@ -9650,6 +9650,30 @@ window.finAbrirSku=function(chave){
       s+=' Depois de custos e ADS, ficaram <b'+(t.mpaVal<0?' class="neg"':'')+'>'+dfmtR(t.mpaVal)+'</b>.';
     return s;
   }
+  /* Minigráfico do herói (21/12): o faturamento dia a dia do período, com o
+     melhor dia. Hoje, quando entra no período, é tracejado (dia ainda aberto). */
+  function sparkFat(c){
+    var S=(c.serie||[]).filter(function(x){ return x && isFinite(x.fat); });
+    if(S.length<3) return '';
+    var hj=diaISO(new Date()), aberto=S[S.length-1].data===hj;
+    var W=300, H=86, max=0, melhor=null;
+    S.forEach(function(x){ if(x.fat>max){ max=x.fat; } });
+    S.forEach(function(x){ if(!(aberto && x.data===hj) && (!melhor || x.fat>melhor.fat)) melhor=x; });
+    if(!(max>0)) return '';
+    var px=function(i){ return i/(S.length-1)*W; }, py=function(v){ return H-4-(v/max)*(H-10); };
+    var fim=aberto?S.length-2:S.length-1, pts=[];
+    for(var i=0;i<=fim;i++) pts.push(px(i).toFixed(1)+','+py(S[i].fat).toFixed(1));
+    var area='M'+pts[0]+' L'+pts.join(' L')+' L'+px(fim).toFixed(1)+','+H+' L0,'+H+' Z';
+    var abertoL = aberto ? '<polyline points="'+pts[pts.length-1]+' '+px(S.length-1).toFixed(1)+','+py(S[S.length-1].fat).toFixed(1)+'" class="ol-sp-ab"/>' : '';
+    var ult=S[fim], xu=px(fim)/W*100, yu=py(ult.fat)/H*100;
+    var br=function(d){ return d.slice(8)+'/'+d.slice(5,7); };
+    return '<div class="ol-spark" aria-hidden="true"><div class="ol-sp-box">'
+      +'<svg viewBox="0 0 '+W+' '+H+'" preserveAspectRatio="none"><defs><linearGradient id="olSpG" x1="0" y1="0" x2="0" y2="1">'
+      +'<stop offset="0" stop-color="#2C7BD4" stop-opacity=".28"/><stop offset="1" stop-color="#2C7BD4" stop-opacity="0"/></linearGradient></defs>'
+      +'<path d="'+area+'" fill="url(#olSpG)"/><polyline points="'+pts.join(' ')+'" class="ol-sp-l"/>'+abertoL+'</svg>'
+      +'<i class="ol-sp-pt" style="left:'+xu.toFixed(2)+'%;top:'+yu.toFixed(2)+'%"></i></div>'
+      +'<div class="ol-sp-leg"><span>Por dia</span>'+(melhor?'<span>melhor dia <b>'+br(melhor.data)+'</b> · '+dfmtR(melhor.fat).replace(/,\d\d$/,'')+'</span>':'')+'</div></div>';
+  }
   function heroiFat(c){
     var t=c.tot, a=c.totA, chave='fat';
     if(!_dash.dados || !_dash.dados.serie || _dash.dados.serie.length<2) chave=null;
@@ -9657,6 +9681,7 @@ window.finAbrirSku=function(chave){
     var ant=(a && a.fat>0) ? ' <span class="kpi-hero-ant">vs '+dfmtR(a.fat)+' no período anterior</span>' : '';
     return '<div class="kpi kpi-hero'+(chave?' kpi-clicavel':'')+(sel?' kpi-sel':'')+'"'
       +(chave?' onclick="dashVerMetrica(\'fat\')" title="Ver no gráfico de evolução"':'')+'>'
+      +sparkFat(c)
       +'<div class="kpi-l">Faturamento</div>'
       +'<div class="kpi-v">'+vCartao(dfmtR(t.fat))+'</div>'
       +'<div class="kpi-hero-row">'+delta(t.fat,a.fat)+ant+'</div>'
@@ -10699,7 +10724,6 @@ window.finAbrirSku=function(chave){
       [['avisos',dashRenderAvisos,'dash-avisos'],
        ['indicadores',dashRenderKpis,'dash-kpis'],
        ['saúde',dashRenderSaude,'dash-saude'],
-       ['pontos de atenção',dashRenderAtencao,'dash-atencao'],
        ['evolução no período',dashRenderGrafico,'dash-grafico'],
        ['produtos',dashRenderProdutos,'dash-produtos']
       ].forEach(function(t){
@@ -19706,6 +19730,77 @@ svg text[font-family="var(--mono)"]{ font-family:var(--font) !important; }
   if(document.readyState==='loading') document.addEventListener('DOMContentLoaded', botao); else botao();
 })();
 
+</script>
+
+<style id="ol-v3">
+/* ═══ OfficeLed v3 — acabamento do Dashboard (21/12/2026) ═══
+   Vem por último e usa seletores mais específicos: os temas ol26/ds são
+   movidos para o fim do <head> por script e ganhariam de regras simples. */
+
+/* Trilho da direita: Saúde, Agenda e Anotações com o mesmo título e sem a
+   faixa de fundo que aparecia atrás de "Agenda" e "Anotações". */
+html body #page-home .home-section{ background:transparent !important; box-shadow:none !important; border:0 !important;
+  padding:0 !important; margin:32px 0 0 !important; border-radius:0 !important; }
+html body #page-home .home-section-header{ display:flex; align-items:baseline; justify-content:space-between; gap:12px; margin:0 0 12px !important; }
+html body #page-home .home-section-title,
+html body #page-home #ol-rail .sec-title{ font-size:15px !important; font-weight:600 !important; letter-spacing:-.01em !important;
+  text-transform:none !important; color:var(--text) !important; margin:0 0 12px !important; }
+html body #page-home .home-section-link{ font-size:12.5px !important; font-weight:500 !important; color:var(--brand-ink) !important; white-space:nowrap; }
+html body #page-home .home-section-link:hover{ color:var(--text) !important; }
+#ol-rail-a:empty{ display:none !important; }
+html body #page-home #ol-rail-b > .sec-title:first-child{ margin-top:0 !important; }
+@media (max-width:980px){ html body #page-home #ol-rail-b > .sec-title, html body #page-home #ol-rail-b > .sec-title:first-child{ margin-top:32px !important; } }
+
+/* Linhas da agenda e das anotações: mesmo cartão do resto, mais ar */
+html body #page-home .home-evt-row{ border-radius:12px !important; padding:12px 14px !important; margin-bottom:8px !important; }
+html body #page-home .home-notes-alert{ border-radius:12px !important; overflow:hidden; }
+html body #page-home .home-agenda-empty{ background:var(--card); border:1px dashed var(--line-strong); border-radius:12px;
+  padding:14px 16px; font-size:13px; color:var(--text-3); }
+
+/* Saúde da conta: cartão com o mesmo raio dos outros */
+html body #page-home #dash-saude > *{ border-radius:14px !important; }
+
+/* Herói: minigráfico do faturamento por dia, à direita (só em tela larga) */
+#dash-kpis .kpi-hero{ position:relative; overflow:hidden; }
+.ol-spark{ display:none; }
+@media (min-width:1100px){
+  .ol-spark{ display:flex; flex-direction:column; gap:8px; position:absolute; right:24px; top:44px; bottom:24px; width:38%; max-width:400px; pointer-events:none; }
+  .ol-sp-box{ position:relative; flex:1; min-height:0; }
+  .ol-sp-box svg{ position:absolute; inset:0; width:100%; height:100%; overflow:visible; }
+  .ol-sp-l{ fill:none; stroke:var(--brand-ink); stroke-width:2; stroke-linejoin:round; stroke-linecap:round; vector-effect:non-scaling-stroke; }
+  .ol-sp-ab{ fill:none; stroke:var(--brand-ink); stroke-width:2; stroke-dasharray:3 4; opacity:.6; vector-effect:non-scaling-stroke; }
+  .ol-sp-pt{ position:absolute; width:9px; height:9px; margin:-4.5px 0 0 -4.5px; border-radius:50%; background:var(--brand-ink);
+    box-shadow:0 0 0 4px rgba(91,164,236,.18); }
+  .ol-sp-leg{ display:flex; justify-content:space-between; gap:12px; font-size:11.5px; color:var(--text-3); white-space:nowrap; }
+  .ol-sp-leg b{ color:var(--text-2); font-weight:500; }
+  #dash-kpis .kpi-hero .kpi-hero-frase{ max-width:min(60ch, 56%); }
+  #dash-kpis .kpi-hero.kpi-clicavel::after{ display:none; }
+}
+@media (prefers-reduced-motion: no-preference){
+  .ol-sp-l{ stroke-dasharray:1200; stroke-dashoffset:1200; animation:ol-sp-in .9s var(--ol-ease) .1s forwards; }
+  .ol-sp-pt{ opacity:0; animation:ol-sp-fade .3s ease .9s forwards; }
+  @keyframes ol-sp-in{ to{ stroke-dashoffset:0; } }
+  @keyframes ol-sp-fade{ to{ opacity:1; } }
+}
+</style>
+
+<script id="ol-v3-js">
+/* O gráfico de evolução tem largura em pixels. Se ele for desenhado antes de o
+   Dashboard montar as duas colunas (dados em cache chegam rápido), sai com a
+   largura da página inteira e passa por baixo do trilho da direita. Observa a
+   largura do bloco e redesenha pelo mesmo caminho do "resize" da janela. */
+(function(){
+  if(!window.ResizeObserver) return;
+  var w0=0, t=null;
+  function ligar(){
+    var el=document.getElementById('dash-grafico'); if(!el) return;
+    new ResizeObserver(function(){
+      var w=el.clientWidth; if(!w || Math.abs(w-w0)<4) return; w0=w;
+      clearTimeout(t); t=setTimeout(function(){ window.dispatchEvent(new Event('resize')); }, 60);
+    }).observe(el);
+  }
+  if(document.readyState==='loading') document.addEventListener('DOMContentLoaded', ligar); else ligar();
+})();
 </script>
 </body>
 </html>
