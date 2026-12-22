@@ -20662,7 +20662,7 @@ html body #page-home #ol-wrap{ grid-template-columns:minmax(0,1fr) !important; }
 html body #page-home #ol-rail, html body #page-home #ol-rail-a, html body #page-home #ol-rail-b{ display:none !important; }
 
 /* Fundo: manchas de luz azul atrás dos cartões (é o que o vidro "desfoca") */
-html body:has(#page-home.active) .main{
+html body .main{
   background:
     radial-gradient(680px 460px at 8% 3%, rgba(44,123,212,.34), transparent 70%),
     radial-gradient(560px 420px at 92% 12%, rgba(91,164,236,.2), transparent 70%),
@@ -20671,7 +20671,7 @@ html body:has(#page-home.active) .main{
     radial-gradient(560px 420px at 98% 92%, rgba(91,164,236,.08), transparent 70%), var(--bg) !important; }
 
 /* Cabeçalho de vidro */
-html body #page-home .pg-head{ background:rgba(10,12,15,.62) !important; backdrop-filter:blur(18px) saturate(150%); -webkit-backdrop-filter:blur(18px) saturate(150%);
+html body .pg-head{ background:rgba(10,12,15,.62) !important; backdrop-filter:blur(18px) saturate(150%); -webkit-backdrop-filter:blur(18px) saturate(150%);
   border-bottom:1px solid rgba(255,255,255,.06) !important; }
 
 /* Cartões de vidro */
@@ -20883,6 +20883,49 @@ html body #page-home #v4-main-slot #dash-grafico{ margin:0 !important; }
   .v4-meta{ grid-template-columns:1fr; } .v4-gauge{ max-width:220px; margin:0 auto; }
   .v4-mini{ grid-template-columns:repeat(3,minmax(0,1fr)); } .v4-mini2{ grid-template-columns:1fr 1fr; }
 }
+
+/* ═══ Visual de vidro no site inteiro (22/12/2026) ═══
+   Mesmo desenho do Dashboard: fundo com luz azul, cabeçalho e cartões de vidro.
+   Variantes coloridas (alerta, bom, ruim, âmbar…) mantêm a cor delas. */
+html body .page:not(#page-home) :is(.kpi, .fin-cascata, .surface, .chart-box, .exp-kpi, .exp-grafico, .cup2-kpi, .cup2-graf-box,
+  .cup2-loja, .cup-camp, .prm-kpi, .prm-card, .prm-prog, .mb-bloco, .lanc-col, .agenda-layout, .notes-layout,
+  .mp-kpi, .mp-card, .led-caixa, .led-parede, .led-area-lista):not(.coral):not(.ambar):not(.cup2-kpi-coral):not(.cup2-kpi-verde):not(.prm-kpi-alerta):not(.on):not(.kpi-sel):not(.mp-kpi-difal),
+html body .page:not(#page-home) :is(.kpi, .fin-cascata, .surface, .chart-box, .exp-kpi, .exp-grafico, .cup2-kpi, .cup2-graf-box,
+  .cup2-loja, .cup-camp, .prm-kpi, .prm-card, .prm-prog, .mb-bloco, .lanc-col, .agenda-layout, .notes-layout,
+  .mp-kpi, .mp-card, .led-caixa, .led-parede, .led-area-lista):is(.coral, .ambar, .cup2-kpi-coral, .cup2-kpi-verde, .prm-kpi-alerta, .on, .kpi-sel, .mp-kpi-difal){
+  backdrop-filter:blur(20px) saturate(140%); -webkit-backdrop-filter:blur(20px) saturate(140%);
+  border-radius:16px; box-shadow:inset 0 1px 0 rgba(255,255,255,.08), 0 18px 40px -24px rgba(0,0,0,.75) !important; }
+html body .page:not(#page-home) :is(.kpi, .fin-cascata, .surface, .chart-box, .exp-kpi, .exp-grafico, .cup2-kpi, .cup2-graf-box,
+  .cup2-loja, .cup-camp, .prm-kpi, .prm-card, .prm-prog, .mb-bloco, .lanc-col, .agenda-layout, .notes-layout,
+  .mp-kpi, .mp-card, .led-caixa, .led-parede, .led-area-lista):not(.coral):not(.ambar):not(.cup2-kpi-coral):not(.cup2-kpi-verde):not(.prm-kpi-alerta):not(.on):not(.kpi-sel):not(.mp-kpi-difal):not(.mp-card-map){
+  background:linear-gradient(180deg, rgba(255,255,255,.055), rgba(255,255,255,.016)) !important; }
+html body .page:not(#page-home) :is(.kpi, .fin-cascata, .surface, .chart-box, .exp-kpi, .exp-grafico, .cup2-kpi, .cup2-graf-box,
+  .cup2-loja, .cup-camp, .mb-bloco, .lanc-col, .agenda-layout, .notes-layout, .mp-card, .led-caixa, .led-parede, .led-area-lista){
+  border-color:rgba(255,255,255,.09) !important; }
+/* o cartão do mapa mantém o brilho próprio, só ganha vidro */
+html body #page-mapa .mp-card-map{ background:radial-gradient(60% 55% at 62% 48%, rgba(44,123,212,.2), transparent 70%), linear-gradient(180deg, rgba(255,255,255,.055), rgba(255,255,255,.016)) !important; }
+/* grade de cartões dos KPIs: cada um com o mesmo vidro */
+html body .page:not(#page-home) .kpi-grid{ background:transparent !important; }
+/* tabelas: vidro escuro (sem desfoque, por desempenho) */
+html body .page:not(#page-home) .table-wrap{ background:rgba(17,20,24,.72) !important; border:1px solid rgba(255,255,255,.09) !important;
+  border-radius:16px !important; box-shadow:inset 0 1px 0 rgba(255,255,255,.06), 0 18px 40px -24px rgba(0,0,0,.75) !important; }
+/* itens dentro de cartões: vidro mais leve, sem desfoque */
+html body .page:not(#page-home) :is(.lanc-card, .kanban-card, .mp-orig-i, .exp-mov, .home-evt-row){
+  background:rgba(255,255,255,.04) !important; border-color:rgba(255,255,255,.08) !important; }
+/* números com leve brilho */
+html body .page:not(#page-home) :is(.kpi-v, .prm-kpi b, .mp-kpi b, .cup2-kpi b, .exp-kpi b){ text-shadow:0 0 28px rgba(91,164,236,.18); }
+/* botões e seletores do cabeçalho em vidro */
+html body .pg-head .perf-select, html body .pg-head select, html body .pg-head input, html body #ol-cmd-btn{
+  background:rgba(255,255,255,.04) !important; backdrop-filter:blur(12px); -webkit-backdrop-filter:blur(12px); border-color:rgba(255,255,255,.12) !important; }
+/* sub-abas em pílula de vidro */
+html body .hub-secondary-nav{ border-bottom-color:rgba(255,255,255,.07) !important; }
+/* barra lateral e barra do celular em vidro */
+html body .sidebar{ background:rgba(7,9,11,.72) !important; backdrop-filter:blur(20px) saturate(140%); -webkit-backdrop-filter:blur(20px) saturate(140%);
+  border-right:1px solid rgba(255,255,255,.06) !important; }
+html body #ol-tabbar{ background:rgba(10,12,15,.72) !important; backdrop-filter:blur(20px) saturate(150%); -webkit-backdrop-filter:blur(20px) saturate(150%);
+  border-top:1px solid rgba(255,255,255,.07) !important; }
+@supports not ((backdrop-filter:blur(1px)) or (-webkit-backdrop-filter:blur(1px))){
+  html body .sidebar, html body #ol-tabbar, html body .pg-head{ background:rgba(12,15,19,.97) !important; } }
 </style>
 
 <script id="ol-v3-js">
