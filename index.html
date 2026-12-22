@@ -16169,7 +16169,7 @@ i.afl-b-parcial{ border:1px dashed var(--brand); background:repeating-linear-gra
     if(z) return '<span class="tv-neutro">= igual</span>';
     var bom = inv ? d<0 : d>0;
     var txt = pp ? (Math.abs(d)*100).toFixed(1).replace('.',',')+' p.p.' : fP(Math.abs(d),1);
-    return '<span class="'+(bom?'tv-bom':'tv-ruim')+'">'+(d>0?'▲':'▼')+' '+txt+'</span>';
+    return '<span class="tv-pill '+(bom?'tv-bom':'tv-ruim')+'">'+(d>0?'▲':'▼')+' '+txt+'</span>';
   }
 
   /* ── leitura ─────────────────────────────────────────────────────────── */
@@ -16287,6 +16287,8 @@ i.afl-b-parcial{ border:1px dashed var(--brand); background:repeating-linear-gra
     return '<div class="tv-graf"><div class="tv-g-caixa">'+ponto+'<svg viewBox="0 0 '+W+' '+Hh+'" preserveAspectRatio="none" aria-label="Curva hora a hora">'+grade
       +'<polyline points="'+linha(cv.media,24)+'" class="tv-g-media"/>'
       +'<polyline points="'+proj.join(' ')+'" class="tv-g-proj"/>'
+      +'<defs><linearGradient id="tvAreaHoje" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#2C7BD4" stop-opacity=".38"/><stop offset="1" stop-color="#2C7BD4" stop-opacity="0"/></linearGradient></defs>'
+      +'<path class="tv-g-area" d="M'+hjPts[0].split(',')[0]+','+Hh+' L'+hjPts.join(' L')+' L'+hjPts[hjPts.length-1].split(',')[0]+','+Hh+' Z"/>'
       +'<polyline points="'+hjPts.join(' ')+'" class="tv-g-hoje"/>'
       +'</svg></div>'
       +'<div class="tv-g-eixo"><span>0h</span><span>6h</span><span>12h</span><span>18h</span><span>24h</span></div>'
@@ -21354,6 +21356,72 @@ tr.olc-aberta > td{ background:rgba(91,164,236,.07) !important; }
 .olc-apl{ font-family:var(--font); font-size:12px; color:#fff; background:var(--brand); border:0; border-radius:8px; padding:4px 10px; cursor:pointer; }
 .olc-rper{ margin-top:2px; }
 .olc-lendo{ opacity:.5; pointer-events:none; transition:opacity .15s; }
+
+/* ═══ Modo TV no visual do site (22/12/2026): azul, vidro, brilho ═══ */
+html body #tv{
+  background:
+    radial-gradient(60vw 45vw at 6% 0%, rgba(44,123,212,.32), transparent 70%),
+    radial-gradient(45vw 40vw at 96% 8%, rgba(91,164,236,.18), transparent 70%),
+    radial-gradient(70vw 50vw at 50% 105%, rgba(19,87,158,.26), transparent 72%), #07090C !important; }
+html body #tv .tv-sub, html body #tv .tv-relogio small{ color:#8C97A4; }
+html body #tv .tv-tit{ font-weight:600; }
+/* número principal: branco com brilho azul, como o cartão de Faturamento do Dashboard */
+html body #tv .tv-grande{ color:#F4F7FA !important; font-weight:600; text-shadow:0 0 3.5vw rgba(91,164,236,.38); }
+/* cartões de vidro */
+html body #tv :is(.tv-kpi, .tv-proj, .tv-graf, .tv-top-l, .tv-ads-l){
+  background:linear-gradient(180deg, rgba(255,255,255,.065), rgba(255,255,255,.018)) !important;
+  border:1px solid rgba(255,255,255,.1) !important; border-radius:1.2vw !important;
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.09), 0 2.4vh 5vh -2.6vh rgba(0,0,0,.8) !important;
+  backdrop-filter:blur(22px) saturate(140%); -webkit-backdrop-filter:blur(22px) saturate(140%); }
+html body #tv .tv-proj{
+  background:radial-gradient(90% 140% at 0% 0%, rgba(44,123,212,.26), transparent 60%), linear-gradient(180deg, rgba(255,255,255,.07), rgba(255,255,255,.02)) !important;
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.12), 0 3vh 7vh -3.4vh rgba(44,123,212,.6) !important; }
+html body #tv .tv-kpi > b, html body #tv .tv-proj > b, html body #tv .tv-top-v b, html body #tv .tv-top-mc b, html body #tv .tv-ads-c b{ font-weight:600; letter-spacing:-.02em; }
+html body #tv .tv-kpi-l{ color:#8C97A4; letter-spacing:.1em; }
+/* variação em pílula */
+html body #tv .tv-pill{ display:inline-flex; align-items:center; gap:.3vw; padding:.25vh .75vw; border-radius:999px;
+  background:rgba(255,255,255,.06); border:1px solid rgba(255,255,255,.1); white-space:nowrap; }
+html body #tv .tv-bom{ color:#3DC48F; } html body #tv .tv-ruim{ color:#EF6F61; } html body #tv .tv-alerta{ color:#E6B450; }
+/* barra da meta */
+html body #tv .tv-barra{ background:rgba(255,255,255,.07); }
+html body #tv .tv-barra > i{ background:linear-gradient(90deg, #2C7BD4, #5BA4EC); box-shadow:0 0 1.4vw rgba(91,164,236,.55); }
+html body #tv .tv-barra > em{ background:#E6B450; }
+html body #tv .tv-barra > em span{ color:#E6B450; }
+/* curva de hoje */
+html body #tv .tv-g-grade{ stroke:rgba(255,255,255,.07); stroke-dasharray:3 6; }
+html body #tv .tv-g-hoje{ stroke:#5BA4EC; stroke-width:4.5; filter:drop-shadow(0 0 6px rgba(91,164,236,.85)); }
+html body #tv .tv-g-proj{ stroke:#5BA4EC; opacity:.75; }
+html body #tv .tv-g-media{ stroke:rgba(236,239,242,.42); }
+html body #tv .tv-g-area{ fill:url(#tvAreaHoje); }
+html body #tv .tv-g-ponto{ background:#5BA4EC; border-color:#07090C; box-shadow:0 0 0 .5vw rgba(91,164,236,.2), 0 0 1.4vw rgba(91,164,236,.9); }
+html body #tv .tv-g-eixo{ color:#6B7682; }
+html body #tv .tv-l-hoje::before{ background:#5BA4EC; box-shadow:0 0 6px rgba(91,164,236,.8); }
+html body #tv .tv-l-media::before{ background:repeating-linear-gradient(90deg, rgba(236,239,242,.5) 0 8px, transparent 8px 14px); }
+html body #tv .tv-l-proj::before{ background:repeating-linear-gradient(90deg, #5BA4EC 0 3px, transparent 3px 8px); }
+/* top 5 */
+html body #tv .tv-top-n{ color:#5BA4EC; font-weight:600; text-shadow:0 0 2vw rgba(91,164,236,.55); }
+html body #tv .tv-top-bar{ background:rgba(255,255,255,.07); }
+html body #tv .tv-top-bar i{ background:linear-gradient(90deg, #2C7BD4, #5BA4EC); box-shadow:0 0 1vw rgba(91,164,236,.5); }
+html body #tv .tv-top-l:first-child{ border-color:rgba(91,164,236,.45) !important;
+  background:radial-gradient(70% 160% at 0% 0%, rgba(44,123,212,.22), transparent 60%), linear-gradient(180deg, rgba(255,255,255,.07), rgba(255,255,255,.02)) !important; }
+html body #tv .tv-novo{ color:#8FC3F2; }
+/* mês: verde = dia acima da meta, azul = abaixo */
+html body #tv .tv-m-ok{ background:linear-gradient(180deg, #3DC48F, rgba(61,196,143,.55)); box-shadow:0 0 1vw rgba(61,196,143,.35); }
+html body #tv .tv-m-abaixo{ background:linear-gradient(180deg, #5BA4EC, rgba(44,123,212,.5)); }
+html body #tv .tv-m-proj{ border-color:#5BA4EC; }
+html body #tv .tv-m-linha{ border-top-color:#E6B450; }
+html body #tv .tv-m-linha span{ color:#E6B450; background:rgba(12,15,19,.9); border-radius:.4vw; }
+html body #tv .tv-l-ok::before{ background:#3DC48F; } html body #tv .tv-l-abaixo::before{ background:#5BA4EC; }
+html body #tv .tv-l-pj::before{ background:repeating-linear-gradient(90deg, #5BA4EC 0 4px, transparent 4px 8px); }
+html body #tv .tv-m-c > span{ color:#6B7682; }
+/* rodapé e controles */
+html body #tv .tv-pontos i{ background:rgba(255,255,255,.14); }
+html body #tv .tv-pontos i.on{ background:#5BA4EC; box-shadow:0 0 .8vw rgba(91,164,236,.8); }
+html body #tv .tv-ctl button{ background:rgba(255,255,255,.05); border-color:rgba(255,255,255,.14); backdrop-filter:blur(12px); -webkit-backdrop-filter:blur(12px); }
+html body #tv .tv-sec{ color:#8C97A4; }
+@supports not ((backdrop-filter:blur(1px)) or (-webkit-backdrop-filter:blur(1px))){
+  html body #tv :is(.tv-kpi, .tv-graf, .tv-top-l, .tv-ads-l){ background:rgba(20,24,30,.94) !important; }
+}
 </style>
 <script id="v5-js">
 /* ═══ v5 — gráficos no mesmo desenho do Dashboard (22/12/2026) ═══
