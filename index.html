@@ -21337,6 +21337,23 @@ tr.olc-aberta > td{ background:rgba(91,164,236,.07) !important; }
   .olc-est-n{ flex-direction:row; gap:24px; }
   .olc-cab{ flex-direction:row; }
 }
+/* filtro de período de cada gráfico */
+.olc-p > header{ align-items:center; flex-wrap:wrap; }
+.olc-per{ display:flex; align-items:center; gap:6px; flex-wrap:wrap; justify-content:flex-end; }
+.olc-sel{ font-family:var(--font); font-size:12px; color:var(--text); background:rgba(255,255,255,.05); border:1px solid rgba(255,255,255,.12);
+  border-radius:999px; padding:4px 26px 4px 11px; cursor:pointer; outline:none; appearance:none; -webkit-appearance:none;
+  background-image:linear-gradient(45deg, transparent 50%, var(--text-3) 50%), linear-gradient(135deg, var(--text-3) 50%, transparent 50%);
+  background-position:calc(100% - 13px) 52%, calc(100% - 9px) 52%; background-size:4px 4px; background-repeat:no-repeat; }
+.olc-sel:hover, .olc-sel:focus{ border-color:rgba(91,164,236,.5); }
+.olc-sel option{ background:#14181D; color:var(--text); }
+.olc-cust{ display:inline-flex; align-items:center; gap:6px; }
+.olc-cust[hidden]{ display:none; }
+.olc-cust > span{ font-size:11.5px; color:var(--text-3); }
+.olc-cust input{ font-family:var(--font); font-size:12px; color:var(--text); background:rgba(255,255,255,.04); border:1px solid rgba(255,255,255,.12);
+  border-radius:8px; padding:3px 6px; color-scheme:dark; }
+.olc-apl{ font-family:var(--font); font-size:12px; color:#fff; background:var(--brand); border:0; border-radius:8px; padding:4px 10px; cursor:pointer; }
+.olc-rper{ margin-top:2px; }
+.olc-lendo{ opacity:.5; pointer-events:none; transition:opacity .15s; }
 </style>
 <script id="v5-js">
 /* ═══ v5 — gráficos no mesmo desenho do Dashboard (22/12/2026) ═══
@@ -21848,23 +21865,46 @@ tr.olc-aberta > td{ background:rgba(91,164,236,.07) !important; }
     var vistos={}, ids=[]; (r.data||[]).forEach(function(x){ if(!vistos[x.item_id]){ vistos[x.item_id]=1; ids.push(x.item_id); } });
     return ids;
   }
-  function todas(tab, cols, ids, campoData, desde, rot){
-    return sbTodas(function(a,b){ return sbP(tab,cols).eq('conta','Logbox').in('item_id',ids).gte(campoData,desde)
-      .order(campoData,{ascending:false}).order('item_id',{ascending:true}).range(a,b); }, rot);
+  function todas(tab, cols, ids, campoData, desde, rot, ate){
+    return sbTodas(function(a,b){ var q=sbP(tab,cols).eq('conta','Logbox').in('item_id',ids).gte(campoData,desde);
+      if(ate) q=q.lte(campoData,ate);
+      return q.order(campoData,{ascending:false}).order('item_id',{ascending:true}).range(a,b); }, rot);
   }
 
+  /* ── períodos do filtro de cada gráfico ── */
+  var OPC=[['hoje','Hoje'],['ontem','Ontem'],['7d','7 dias'],['15d','15 dias'],['30d','30 dias'],['custom','Personalizado']];
+  function janela(chave, hoje){
+    if(chave==='hoje') return {chave:chave, ini:hoje, fim:hoje};
+    if(chave==='ontem'){ var o=soma(hoje,-1); return {chave:chave, ini:o, fim:o}; }
+    var n={'7d':7,'15d':15,'30d':30}[chave]||7;
+    return {chave:chave in {'7d':1,'15d':1,'30d':1}?chave:'7d', ini:soma(hoje,-(n-1)), fim:hoje};
+  }
+  // o período da tela vira uma das opções; o que não for (mês atual, 90 dias…) entra como personalizado
+  function daTela(per, hoje){
+    if(!per || !per.ini || !per.fim) return janela('7d', hoje);
+    var ks=['hoje','ontem','7d','15d','30d'];
+    for(var i=0;i<ks.length;i++){ var j=janela(ks[i], hoje); if(j.ini===per.ini && j.fim===per.fim) return j; }
+    return {chave:'custom', ini:per.ini, fim:per.fim};
+  }
+  function nDias(p){ return Math.round((new Date(p.fim+'T12:00:00')-new Date(p.ini+'T12:00:00'))/864e5)+1; }
+  function anterior(p){ var n=nDias(p); return {ini:soma(p.ini,-n), fim:soma(p.ini,-1)}; }
+  // de onde até onde o gráfico desenha: período de 1 ou 2 dias mostra os 7 dias até o fim, com o período em destaque
+  function eixo(p){ return nDias(p)<3 ? {ini:soma(p.fim,-6), fim:p.fim, curto:true} : {ini:p.ini, fim:p.fim, curto:false}; }
+  function precisaDesde(pF, pM){
+    var a=anterior(pF).ini, b=eixo(pF).ini, c=eixo(pM).ini, d=pM.ini;
+    return [a,b,c,d].sort()[0];
+  }
+  function rotP(p){ return dm(p.ini)+(p.fim!==p.ini?' a '+dm(p.fim):''); }
+
   async function carregar(o){
-    var hoje=iso(new Date()), mesIni=hoje.slice(0,8)+'01';
-    var ant=new Date(mesIni+'T12:00:00'); ant.setMonth(ant.getMonth()-1); var antIni=iso(ant);
-    var per=o.periodo||{ini:soma(hoje,-6), fim:hoje};
-    // gráfico de TACOS: o período; se ele tiver menos de 3 dias, os últimos 7
-    var gIni=per.ini, gFim=per.fim; if((new Date(gFim)-new Date(gIni))/864e5<2){ gIni=soma(gFim,-6); }
-    var desdeV=[antIni, per.ini, gIni].sort()[0];
+    var hoje=iso(new Date());
+    var pF=daTela(o.periodo, hoje), pM=daTela(o.periodo, hoje);
+    var desdeV=precisaDesde(pF, pM);
     var ids=(o.itemIds&&o.itemIds.length)?o.itemIds:await itensDoSku(o.sku);
     if(!ids.length) return {vazio:true};
     var r=await Promise.all([
       todas('ml_vendas','item_id,data,receita', ids, 'data', desdeV, 'card/vendas'),
-      todas('ml_ads_reports','item_id,data,gasto', ids, 'data', [per.ini,gIni].sort()[0], 'card/ads'),
+      todas('ml_ads_reports','item_id,data,gasto', ids, 'data', desdeV, 'card/ads'),
       todas('ml_anuncios','item_id,data,estoque_full,estoque_deposito,estoque,permalink', ids, 'data', soma(hoje,-10), 'card/estoque'),
       todas('ml_reviews','item_id,nota,data', ids, 'data', soma(hoje,-55), 'card/notas'),
       sb.from('skus').select('sku,tacos_alvo,estoque_minimo,custo,custo_fonte').eq('conta','Logbox').eq('sku',String(o.sku)).limit(1),
@@ -21895,59 +21935,65 @@ tr.olc-aberta > td{ background:rgba(91,164,236,.07) !important; }
       if(!foto||x.data>foto) foto=x.data; if(!link&&x.permalink) link=x.permalink; });
     var temF=Object.keys(ult).some(function(k){ return ult[k].estoque_full!==null&&ult[k].estoque_full!==undefined; });
     var full=acc?acc.full:0, galpao=Object.keys(gal).reduce(function(a,b){ return a+Number(b); },0);
-    return { ids:ids, hoje:hoje, mesIni:mesIni, antIni:antIni, per:per, gIni:gIni, gFim:gFim, porDia:porDia, gastoDia:gastoDia,
+    return { ids:ids, hoje:hoje, desde:desdeV, pF:pF, pM:pM, porDia:porDia, gastoDia:gastoDia,
       mc:mc, alvo:alvo, viaLink:h?h.viaLink:false, skuHub:h?h.skuHub:null, sku:sku, semSku:semSku,
       full:temF?full:null, galpao:temG?galpao:null, foto:foto, link:link, notas:N,
       skuRow:S, custoHub:(h&&custos[h.skuHub])||(custos[sku])||null, linkAtual:links[o.chaveLocal||sku]||'' };
   }
 
   /* ── painéis ── */
-  function pFat(d, id){
-    var hoje=d.hoje, diaHoje=+hoje.slice(8), mes=hoje.slice(0,7), mesA=d.antIni.slice(0,7);
-    var nDiasA=new Date(+mesA.slice(0,4), +mesA.slice(5,7), 0).getDate(), nDias=new Date(+mes.slice(0,4), +mes.slice(5,7), 0).getDate();
-    var at=[], an=[], totAt=0, totAnt=0, ateOntem=0, antAteOntem=0;
-    for(var i=1;i<=Math.max(nDias,nDiasA);i++){
-      var dA=mes+'-'+String(i).padStart(2,'0'), dB=mesA+'-'+String(i).padStart(2,'0');
-      var vA=i<=diaHoje?(d.porDia[dA]||0):null, vB=i<=nDiasA?(d.porDia[dB]||0):null;
-      at.push(i<=nDias?vA:null); an.push(vB);
-      if(vA!==null){ totAt+=vA; if(i<diaHoje) ateOntem+=vA; }
-      if(vB!==null){ totAnt+=vB; if(i<diaHoje) antAteOntem+=vB; }
-    }
-    // projeção: até ontem + média dos últimos 7 dias fechados × dias que faltam (mesma conta da Meta do Dashboard)
-    var u7=0, n7=0; for(var k=1;k<=7;k++){ var dd=soma(hoje,-k); if(dd>=d.mesIni){ u7+=d.porDia[dd]||0; n7++; } }
-    var proj = diaHoje>1 && n7 ? Math.max(totAt, ateOntem + (u7/n7)*(nDias-diaHoje+1)) : null;
-    var varia = diaHoje>1 && antAteOntem>0 ? ateOntem/antAteOntem-1 : null;
-    G[id+'f']={ cats:at.map(function(_,i){ return {rot:String(i+1), dica:String(i+1).padStart(2,'0')+'/'+mes.slice(5,7)+' × '+String(i+1).padStart(2,'0')+'/'+mesA.slice(5,7)}; }),
-      series:[ {rot:nomeMes(mes), cor:v5Cor.azul, tipo:'area', v:at, fmt:v5Rs},
-               {rot:nomeMes(mesA), cor:'rgba(236,239,242,.55)', tipo:'linha', tracejado:true, v:an, fmt:v5Rs} ],
-      fmtE:v5Eixo, altura:170, maxRot:6, legenda:false, pontos:false };
-    return '<section class="olc-p"><header><h4>Faturamento</h4><span>'+nomeMes(mes)+' × '+nomeMes(mesA)+'</span></header>'
-      +'<div class="olc-kv"><b>'+v5Rs(totAt)+'</b>'+pill(varia)+'</div>'
-      +'<div class="olc-sub">'+(varia!==null?'até ontem × 1 a '+String(diaHoje-1).padStart(2,'0')+'/'+mesA.slice(5,7)+' · ':'')
-        +'projeção '+(proj!==null?'<b>'+v5Rs(proj)+'</b>':'—')+' · '+nomeMes(mesA)+' fechou em <b>'+v5Rs(totAnt)+'</b></div>'
-      +'<div class="olc-g" data-g="'+id+'f"></div>'
-      +'<div class="v4-leg olc-leg"><span class="v4-l-cur">'+nomeMes(mes)+'</span><span class="v4-l-ant">'+nomeMes(mesA)+'</span></div></section>';
+  function seletor(tipo, p){
+    return '<div class="olc-per" data-p="'+tipo+'"><select class="olc-sel" aria-label="Período">'
+      +OPC.map(function(x){ return '<option value="'+x[0]+'"'+(x[0]===p.chave?' selected':'')+'>'+x[1]+'</option>'; }).join('')+'</select>'
+      +'<span class="olc-cust"'+(p.chave==='custom'?'':' hidden')+'><input type="date" data-d="ini" value="'+p.ini+'"><span>a</span><input type="date" data-d="fim" value="'+p.fim+'">'
+      +'<button type="button" class="olc-apl">Aplicar</button></span></div>';
   }
-  function pMpa(d, id, rotPer){
-    var rec=0, ads=0;
-    Object.keys(d.porDia).forEach(function(k){ if(k>=d.per.ini && k<=d.per.fim) rec+=d.porDia[k]; });
-    Object.keys(d.gastoDia).forEach(function(k){ if(k>=d.per.ini && k<=d.per.fim) ads+=d.gastoDia[k]; });
+  function somaEntre(m, ini, fim){ var t=0; Object.keys(m).forEach(function(k){ if(k>=ini && k<=fim) t+=m[k]; }); return t; }
+
+  function pFat(d, id){
+    var p=d.pF, A=anterior(p), E=eixo(p), n=nDias(p);
+    var tot=somaEntre(d.porDia, p.ini, p.fim), totA=somaEntre(d.porDia, A.ini, A.fim);
+    var varia=totA>0 ? tot/totA-1 : null;
+    var cats=[], at=[], an=[];
+    for(var x=E.ini, i=0; x<=E.fim; x=soma(x,1), i++){
+      var sel=E.curto && x>=p.ini && x<=p.fim;
+      cats.push({rot:dm(x), dica:dm(x)+(E.curto?'':' × '+dm(soma(A.ini,i))), sel:sel});
+      at.push(d.porDia[x]||0);
+      if(!E.curto) an.push(d.porDia[soma(A.ini,i)]||0);
+    }
+    G[id+'f'] = E.curto
+      ? { cats:cats, series:[{rot:'Faturamento', cor:v5Cor.azul, v:at, fmt:v5Rs}], fmtE:v5Eixo, altura:170, legenda:false }
+      : { cats:cats, series:[ {rot:'Período', cor:v5Cor.azul, tipo:'area', v:at, fmt:v5Rs},
+                              {rot:'Anterior', cor:'rgba(236,239,242,.55)', tipo:'linha', tracejado:true, v:an, fmt:v5Rs} ],
+          fmtE:v5Eixo, altura:170, maxRot:6, legenda:false, pontos:false };
+    return '<section class="olc-p" data-pn="f"><header><h4>Faturamento</h4>'+seletor('f', p)+'</header>'
+      +'<div class="olc-kv"><b>'+v5Rs(tot)+'</b>'+pill(varia)+'</div>'
+      +'<div class="olc-sub">'+rotP(p)+' × '+rotP(A)+' · antes <b>'+v5Rs(totA)+'</b>'+(n>1?' · média <b>'+v5Rs(tot/n)+'</b>/dia':'')+'</div>'
+      +'<div class="olc-g" data-g="'+id+'f"></div>'
+      +(E.curto ? '<div class="v4-leg olc-leg"><span>últimos 7 dias · o período escolhido em destaque</span></div>'
+                : '<div class="v4-leg olc-leg"><span class="v4-l-cur">'+rotP(p)+'</span><span class="v4-l-ant">'+rotP(A)+'</span></div>')+'</section>';
+  }
+  function pMpa(d, id){
+    var p=d.pM, E=eixo(p);
+    var rec=somaEntre(d.porDia, p.ini, p.fim), ads=somaEntre(d.gastoDia, p.ini, p.fim);
     var tacos=rec>0?ads/rec:null, mcVal=d.mc!==null?rec*d.mc:null, mpaVal=mcVal!==null?mcVal-ads:null, mpaPct=(mpaVal!==null&&rec>0)?mpaVal/rec:null;
     var desvio=(tacos!==null&&d.alvo!==null)?tacos-d.alvo:null, tol=(typeof LED_DESVIO_ADS==='number')?LED_DESVIO_ADS:0.02;
     var acima=desvio!==null && desvio>tol && ads>0;
     var cats=[], tv=[], av=[];
-    for(var x=d.gIni; x<=d.gFim; x=soma(x,1)){ var r=d.porDia[x]||0, g=d.gastoDia[x]||0; cats.push({rot:dm(x)}); tv.push(r>0?g/r:(g>0?null:null)); av.push(d.alvo); }
+    for(var x=E.ini; x<=E.fim; x=soma(x,1)){ var r=d.porDia[x]||0, g=d.gastoDia[x]||0;
+      cats.push({rot:dm(x), sel:E.curto && x>=p.ini && x<=p.fim}); tv.push(r>0?g/r:null); av.push(d.alvo); }
     var S=[{rot:'TACOS', cor:acima?v5Cor.ambar:v5Cor.azul, tipo:'linha', v:tv, fmt:function(v){ return v5Pct(v,2); }}];
     if(d.alvo!==null) S.push({rot:'Alvo', cor:'rgba(236,239,242,.55)', tipo:'linha', tracejado:true, v:av, fmt:function(v){ return v5Pct(v,1); }});
-    G[id+'t']={ cats:cats, series:S, fmtE:function(v){ return v5Pct(v,1); }, altura:170, maxRot:6, legenda:false };
-    var gRot = d.gIni===d.per.ini ? '' : ' · gráfico: últimos 7 dias';
-    return '<section class="olc-p"><header><h4>MPA e Ads</h4><span>'+esc(rotPer)+gRot+'</span></header>'
+    G[id+'t']={ cats:cats, series:S, fmtE:function(v){ return v5Pct(v,1); }, altura:170, maxRot:6, legenda:false, pontos:cats.length<=16 };
+    return '<section class="olc-p" data-pn="m"><header><h4>MPA e Ads</h4>'+seletor('m', p)+'</header>'
       +'<div class="olc-duo"><div><div class="olc-kv"><b'+(mpaPct!==null&&mpaPct<0?' class="neg"':'')+'>'+(d.mc===null?'—':fP(mpaPct,1))+'</b><small>MPA</small></div>'
         +'<div class="olc-sub">'+(d.mc===null?(d.semHub?'entre no Hub para ver':'SKU sem plano no Hub'):'<b>'+fR(mpaVal)+'</b> · M.C. Hub '+fP(d.mc,1))+'</div></div>'
       +'<div><div class="olc-kv"><b'+(acima?' class="alerta"':'')+'>'+fP(tacos,2)+'</b><small>TACOS</small></div>'
         +'<div class="olc-sub">'+(d.alvo!==null?'alvo '+fP(d.alvo,1)+' · <span class="'+(acima?'alerta':desvio>0?'':'bom')+'">'+fPP(desvio)+'</span>':'sem TACOS alvo')+' · gasto '+v5Rs(ads)+'</div></div></div>'
+      +'<div class="olc-sub olc-rper">'+rotP(p)+'</div>'
       +'<div class="olc-g" data-g="'+id+'t"></div>'
-      +'<div class="v4-leg olc-leg"><span class="v5g-lmw"><i class="v5g-lm" style="border-color:'+(acima?v5Cor.ambar:v5Cor.azul)+'"></i>TACOS do dia</span>'+(d.alvo!==null?'<span class="v4-l-ant">alvo do SKU</span>':'')+'</div></section>';
+      +'<div class="v4-leg olc-leg"><span class="v5g-lmw"><i class="v5g-lm" style="border-color:'+(acima?v5Cor.ambar:v5Cor.azul)+'"></i>TACOS do dia</span>'+(d.alvo!==null?'<span class="v4-l-ant">alvo do SKU</span>':'')
+      +(E.curto?'<span>últimos 7 dias · o período em destaque</span>':'')+'</div></section>';
   }
   function pEst(d){
     var dt=d.foto?dm(String(d.foto).slice(0,10)):'';
@@ -21986,26 +22032,69 @@ tr.olc-aberta > td{ background:rgba(91,164,236,.07) !important; }
   }
 
   var G={}, seq=0;
+  function desenhar(raiz){ raiz.querySelectorAll('.olc-g').forEach(function(g){ var cfg=G[g.getAttribute('data-g')]; if(cfg){ v5Graf(g, cfg); delete G[g.getAttribute('data-g')]; } }); }
+  // traz o que faltar do banco quando o período novo começa antes do que já foi lido
+  async function garantir(d, desde){
+    if(desde>=d.desde) return;
+    var ate=soma(d.desde,-1);
+    var r=await Promise.all([ todas('ml_vendas','item_id,data,receita', d.ids, 'data', desde, 'card/vendas+', ate),
+                              todas('ml_ads_reports','item_id,data,gasto', d.ids, 'data', desde, 'card/ads+', ate) ]);
+    if(r[0].error) throw r[0].error; if(r[1].error) throw r[1].error;
+    (r[0].data||[]).forEach(function(x){ var k=String(x.data).slice(0,10); d.porDia[k]=(d.porDia[k]||0)+(Number(x.receita)||0); });
+    (r[1].data||[]).forEach(function(x){ var k=String(x.data).slice(0,10); d.gastoDia[k]=(d.gastoDia[k]||0)+(Number(x.gasto)||0); });
+    d.desde=desde;
+  }
+  async function trocar(box, tipo, p){
+    var d=box._d, sec=box.querySelector('[data-pn="'+tipo+'"]'); if(!d||!sec) return;
+    sec.classList.add('olc-lendo');
+    try{
+      await garantir(d, precisaDesde(tipo==='f'?p:d.pF, tipo==='m'?p:d.pM));
+      if(tipo==='f') d.pF=p; else d.pM=p;
+      var id='olc'+(++seq), tmp=document.createElement('div');
+      tmp.innerHTML=tipo==='f'?pFat(d,id):pMpa(d,id);
+      var novo=tmp.firstElementChild; sec.replaceWith(novo); desenhar(novo);
+    }catch(e){ sec.classList.remove('olc-lendo'); console.error('[OfficeLed] card: período', e); alert('Não consegui ler esse período: '+(e.message||e)); }
+  }
+  function ligarFiltros(box){
+    box.addEventListener('change', function(e){
+      var sel=e.target.closest('.olc-sel'); if(!sel) return;
+      var w=sel.closest('.olc-per'), tipo=w.dataset.p, cust=w.querySelector('.olc-cust');
+      if(sel.value==='custom'){ cust.hidden=false; return; }
+      cust.hidden=true; trocar(box, tipo, janela(sel.value, box._d.hoje));
+    });
+    box.addEventListener('click', function(e){
+      var b=e.target.closest('.olc-apl'); if(!b) return;
+      var w=b.closest('.olc-per'), ini=w.querySelector('[data-d="ini"]').value, fim=w.querySelector('[data-d="fim"]').value, hoje=box._d.hoje;
+      if(!ini||!fim){ alert('Escolha as duas datas.'); return; }
+      if(ini>fim){ var t=ini; ini=fim; fim=t; }
+      if(fim>hoje) fim=hoje;
+      if(nDias({ini:ini,fim:fim})>366){ alert('Escolha até 1 ano.'); return; }
+      trocar(box, w.dataset.p, {chave:'custom', ini:ini, fim:fim});
+    });
+  }
   function montar(cel, o){
     var id='olc'+(++seq), k=o.sku+'|'+(o.periodo?o.periodo.ini+'|'+o.periodo.fim:'');
     cel.innerHTML='<div class="olc"><div class="fin-loading"><div class="fin-spinner"></div> Abrindo o produto…</div></div>';
     var c=CACHE[k];
     var p=(c && Date.now()-c.t<TTL) ? c.p : (CACHE[k]={t:Date.now(), p:carregar(o)}).p;
-    p.then(function(d){
+    p.then(function(d0){
       if(!cel.isConnected) return;
-      if(d.vazio){ cel.innerHTML='<div class="olc"><p class="olc-vazio">Sem anúncio deste SKU no snapshot de hoje.</p></div>'; return; }
+      if(d0.vazio){ cel.innerHTML='<div class="olc"><p class="olc-vazio">Sem anúncio deste SKU no snapshot de hoje.</p></div>'; return; }
+      // cada card aberto mexe na própria cópia dos períodos (o cache guarda os dados)
+      var d=Object.assign({}, d0, { pF:daTela(o.periodo, d0.hoje), pM:daTela(o.periodo, d0.hoje),
+        porDia:Object.assign({}, d0.porDia), gastoDia:Object.assign({}, d0.gastoDia) });
       d.semHub = typeof _hubEstado!=='undefined' && _hubEstado!=='ok';
-      var per=o.periodo||d.per, rotPer=(o.rotPeriodo||'')+(o.rotPeriodo?' · ':'')+dm(per.ini)+(per.fim!==per.ini?' a '+dm(per.fim):'');
       var h='<div class="olc" data-sku="'+esc(o.sku)+'" data-chave="'+esc(o.chaveLocal||o.sku)+'" data-k="'+esc(k)+'">'
         +'<div class="olc-cab"><div><div class="olc-sku">'+esc(o.sku)+(d.viaLink?' <span>↔ '+esc(d.skuHub)+'</span>':'')+'</div>'
         +'<div class="olc-tit">'+esc(o.titulo||'')+(d.link?' · <a href="'+esc(d.link)+'" target="_blank" rel="noopener">ver no ML ↗</a>':'')+'</div></div>'
         +'<button type="button" class="olc-fechar" aria-label="Fechar">Fechar</button></div>'
-        +'<div class="olc-grid">'+pFat(d,id)+pMpa(d,id,rotPer)+pEst(d)+pNotas(d,id)+'</div>'
+        +'<div class="olc-grid">'+pFat(d,id)+pMpa(d,id)+pEst(d)+pNotas(d,id)+'</div>'
         +pEditar(d,o)+'</div>';
       cel.innerHTML=h;
-      cel.querySelectorAll('.olc-g').forEach(function(g){ var cfg=G[g.getAttribute('data-g')]; if(cfg) v5Graf(g, cfg); });
+      var box=cel.querySelector('.olc'); box._d=d;
+      desenhar(cel); ligarFiltros(box);
       cel.querySelector('.olc-fechar').addEventListener('click', function(e){ e.stopPropagation(); if(o.fechar) o.fechar(); });
-      cel.querySelector('.olc').addEventListener('click', function(e){ e.stopPropagation(); });
+      box.addEventListener('click', function(e){ e.stopPropagation(); });
     }).catch(function(e){
       delete CACHE[k];
       console.error('[OfficeLed] card do produto', e);
