@@ -20340,11 +20340,6 @@ html body #page-home .home-agenda-empty{ background:var(--card); border:1px dash
 html body #page-home #dash-saude > *{ border-radius:14px !important; }
 
 /* Estética v3 (21/12): brilho azul suave, degradês e minigráficos — sem trocar a cor da marca */
-@media (min-width:769px){
-  html body #page-home.active{ background:
-    radial-gradient(900px 460px at 22% -60px, rgba(44,123,212,.13), transparent 70%),
-    radial-gradient(700px 380px at 92% 0px, rgba(91,164,236,.05), transparent 70%); }
-}
 html body #dash-kpis .kpi-hero{ box-shadow:0 1px 0 rgba(255,255,255,.05) inset, 0 30px 70px -40px rgba(44,123,212,.55) !important;
   background:radial-gradient(70% 120% at 0% 0%, rgba(44,123,212,.14), transparent 60%), linear-gradient(180deg,rgba(255,255,255,.03),rgba(255,255,255,0) 60%) var(--card) !important; }
 html body #dash-kpis .kpi-hero .kpi-v{ text-shadow:0 0 40px rgba(91,164,236,.28); }
@@ -20357,6 +20352,68 @@ html body #page-home .kpi-grid-alto .kpi.kpi-sel{ box-shadow:inset 0 0 0 1px rgb
 .kpi-spark i{ position:absolute; width:7px; height:7px; margin:-3.5px 0 0 -3.5px; border-radius:50%; background:var(--brand-ink); box-shadow:0 0 0 3px rgba(91,164,236,.18), 0 0 10px rgba(91,164,236,.7); }
 html body #page-home .dash-lucro, html body #page-home .dash-graf, html body #page-home #dash-saude > *{ box-shadow:0 1px 0 rgba(255,255,255,.04) inset !important; }
 @media (max-width:768px){ .kpi-spark{ height:32px; } }
+
+/* ═══ Dashboard "glass" (22/12) — coluna da direita saiu; cartões de vidro sobre brilho azul ═══ */
+/* Sem o trilho (Saúde da conta, Agenda, Anotações): o conteúdo ocupa a largura toda */
+html body #page-home #ol-wrap{ grid-template-columns:minmax(0,1fr) !important; }
+html body #page-home #ol-rail, html body #page-home #ol-rail-a, html body #page-home #ol-rail-b{ display:none !important; }
+
+/* Fundo: manchas de luz azul atrás dos cartões (é o que o vidro "desfoca") */
+html body:has(#page-home.active) .main{
+  background:
+    radial-gradient(680px 460px at 8% 3%, rgba(44,123,212,.34), transparent 70%),
+    radial-gradient(560px 420px at 92% 12%, rgba(91,164,236,.2), transparent 70%),
+    radial-gradient(820px 560px at 52% 30%, rgba(19,87,158,.22), transparent 72%),
+    radial-gradient(560px 420px at 2% 78%, rgba(44,123,212,.12), transparent 70%),
+    radial-gradient(560px 420px at 98% 92%, rgba(91,164,236,.08), transparent 70%), var(--bg) !important; }
+
+/* Cabeçalho de vidro */
+html body #page-home .pg-head{ background:rgba(10,12,15,.62) !important; backdrop-filter:blur(18px) saturate(150%); -webkit-backdrop-filter:blur(18px) saturate(150%);
+  border-bottom:1px solid rgba(255,255,255,.06) !important; }
+
+/* Cartões de vidro */
+html body #page-home .kpi-grid-alto .kpi,
+html body #page-home #dash-kpis .kpi-hero,
+html body #page-home .kpi-grid-baixo,
+html body #page-home .dash-lucro,
+html body #page-home .dash-graf,
+html body #page-home #dash-produtos .table-wrap{
+  background:linear-gradient(180deg, rgba(255,255,255,.06), rgba(255,255,255,.018)) !important;
+  border:1px solid rgba(255,255,255,.09) !important; border-radius:18px !important;
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.09), 0 18px 40px -22px rgba(0,0,0,.75) !important;
+  backdrop-filter:blur(20px) saturate(140%); -webkit-backdrop-filter:blur(20px) saturate(140%); }
+html body #page-home #dash-produtos .table-wrap{ backdrop-filter:none; -webkit-backdrop-filter:none; background:rgba(17,20,24,.72) !important; }
+html body #page-home #dash-kpis .kpi-hero{
+  background:radial-gradient(70% 130% at 0% 0%, rgba(44,123,212,.22), transparent 60%), linear-gradient(180deg, rgba(255,255,255,.07), rgba(255,255,255,.02)) !important;
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.12), 0 30px 70px -34px rgba(44,123,212,.6) !important; }
+/* destaque (M.C., MPA): a faixa azul de cima vira um brilho fino */
+html body #page-home .kpi-grid-alto .kpi.destaque{ border-top-color:rgba(91,164,236,.55) !important;
+  box-shadow:inset 0 1px 0 rgba(91,164,236,.35), 0 18px 40px -22px rgba(0,0,0,.75), 0 -8px 30px -18px rgba(91,164,236,.6) !important; }
+html body #page-home .kpi-grid-alto .kpi.kpi-sel{ background:linear-gradient(180deg, rgba(91,164,236,.16), rgba(91,164,236,.04)) !important;
+  border-color:rgba(91,164,236,.6) !important; }
+html body #page-home .kpi-clicavel:hover{ background:linear-gradient(180deg, rgba(255,255,255,.09), rgba(255,255,255,.03)) !important; border-color:rgba(255,255,255,.16) !important; }
+
+/* Grade pequena: vidro por fora, divisórias finas por dentro */
+html body #page-home .kpi-grid-baixo{ gap:0 !important; overflow:hidden; }
+html body #page-home .kpi-grid-baixo .kpi{ background:transparent !important; border:0 !important; border-radius:0 !important;
+  box-shadow:inset -1px -1px 0 rgba(255,255,255,.07) !important; backdrop-filter:none; }
+html body #page-home .kpi-grid-baixo .kpi:hover{ background:rgba(255,255,255,.035) !important; }
+
+/* Gráficos com brilho */
+html body #page-home .kpi-spark-l, html body #page-home .ol-sp-l{ filter:drop-shadow(0 0 6px rgba(91,164,236,.75)); }
+html body #page-home #dash-grafico svg{ filter:drop-shadow(0 0 14px rgba(44,123,212,.16)); }
+html body #page-home .dash-lucro [style*="background"]{ box-shadow:0 0 14px -4px currentColor; }
+
+/* Avisos do topo em pílula de vidro */
+html body #page-home #dash-avisos .dash-atual, html body #page-home #dash-avisos button{ background:rgba(255,255,255,.04) !important; backdrop-filter:blur(12px); -webkit-backdrop-filter:blur(12px); }
+
+@media (max-width:768px){
+  html body #page-home .kpi-grid-alto .kpi, html body #page-home #dash-kpis .kpi-hero, html body #page-home .kpi-grid-baixo,
+  html body #page-home .dash-lucro, html body #page-home .dash-graf{ border-radius:16px !important; }
+}
+@supports not ((backdrop-filter:blur(1px)) or (-webkit-backdrop-filter:blur(1px))){
+  html body #page-home .kpi-grid-alto .kpi, html body #page-home .kpi-grid-baixo, html body #page-home .dash-lucro, html body #page-home .dash-graf{ background:rgba(20,24,30,.92) !important; }
+}
 
 /* Herói: minigráfico do faturamento por dia, à direita (só em tela larga) */
 #dash-kpis .kpi-hero{ position:relative; overflow:hidden; }
