@@ -3805,6 +3805,7 @@ async function renderProdutos(){
     ultimaData = (ua.data&&ua.data[0]) ? ua.data[0].data : null;
   }
   const {inicio, fim} = prodCalcularRange(ultimaData);
+  window._prodRange = {ini:inicio, fim:fim};
   const {adsRes, visitasRes} = await lbxJanela(inicio, fim);
   if(adsRes.error||visitasRes.error){ tbody.innerHTML = erroTela; return; }
 
@@ -4048,7 +4049,7 @@ function desenharProdutosTabela(){
       <td>${bbBadge(l)}</td>
       <td style="text-align:right" class="${estoqueBaixo?'neg':''}" title="Depósito: ${l.estoqueDeposito??'—'} · Full: ${l.estoqueFull??'—'} · Mínimo: ${l.estoqueMin}">${estoqueTotal>0?estoqueTotal.toLocaleString('pt-BR'):(l.estoque??'—')}</td>
       <td style="text-align:right">${expBadge(l)}</td>
-      <td><button class="btn-hub-edit" onclick="prodAbrirDrawer('${l.chave}')">Detalhes</button></td>
+      <td><button class="btn-hub-edit" onclick="event.stopPropagation();prodAbrirCard(this,'${l.chave}')">Detalhes</button></td>
     </tr>`;
   }).join('') || '<tr><td colspan="11" style="text-align:center;color:var(--slate-400)">Nenhum SKU com venda no período.</td></tr>';
 }
@@ -4628,6 +4629,13 @@ async function prodSalvarHubLink(chave){
   if(msgEl){ msgEl.style.color='var(--green-600)'; msgEl.textContent='Vínculo salvo ✓ Recarregando…'; }
   await renderProdutos();
   prodAbrirDrawer(chave);
+}
+function prodAbrirCard(btn, chave){
+  const l = (prodDadosCache||[]).find(x=>x.chave===chave); if(!l) return;
+  const sel = document.getElementById('prod-periodo-sel');
+  olCardAlternar(btn.closest('tr'), { sku: l.sku || ('item:'+l.itemId), chaveLocal: l.chaveLocal || l.sku || ('item:'+l.itemId),
+    titulo: l.titulo, itemIds: l.itemIds, periodo: window._prodRange || null,
+    rotPeriodo: sel && sel.selectedIndex>=0 ? sel.options[sel.selectedIndex].text : '' });
 }
 function closeProdDrawer(){
   document.getElementById('prod-drawer').classList.remove('open');
@@ -11026,14 +11034,10 @@ window.finAbrirSku=function(chave){
     tr.previousElementSibling.scrollIntoView({behavior:'smooth', block:'start'});
 
     var linha=c.linhas.find(function(x){ return x.sku===sku; });
-    try{
-      var det=_dash.cacheCard[sku] || await dashCarregarCard(linha, c);
-      _dash.cacheCard[sku]=det;
-      if(_dash.aberta===sku) cel.innerHTML=dashCardHtml(linha, det, c);
-    }catch(e){
-      console.error('[Central] card do produto', e);
-      cel.innerHTML='<div style="padding:16px"><p class="fin-note">Não consegui abrir o produto. '+desc(String(e&&e.message||e))+'</p></div>';
-    }
+    // 22/12/2026: card novo (faturamento do mês, MPA e Ads do período, estoque, avaliações)
+    olCardMontar(cel, { sku:sku, titulo:linha?linha.titulo:'', itemIds:linha?linha.itemIds:null,
+      periodo:c.j?{ini:c.j.ini, fim:c.j.fim}:null, rotPeriodo:c.j?c.j.rotulo:'',
+      fechar:function(){ dashToggleLinha(sku); } });
   };
 
   /* Carga sob demanda: só os dados DESTE SKU. A dashboard abre rápido e o card
@@ -11735,6 +11739,11 @@ window.finAbrirSku=function(chave){
     });
   }
 
+  window.adsAbrirCard=function(tr){
+    var c=_ads.dados, sku=tr.dataset.sku; if(!c||!sku) return;
+    var o=(c.linhas||[]).concat(c.pararam||[]).find(function(x){ return x.sku===sku; })||{};
+    olCardAlternar(tr, { sku:sku, titulo:o.titulo||'', periodo:c.j?{ini:c.j.ini, fim:c.j.fim}:null, rotPeriodo:c.j?c.j.rotulo:'' });
+  };
   window.adsOrdenar=function(campo){
     if(_ads.ordem===campo) _ads.desc=!_ads.desc;
     else { _ads.ordem=campo; _ads.desc=true; }
@@ -11794,7 +11803,8 @@ window.finAbrirSku=function(chave){
       var tag = !temComp || semBase(c,'gasto') ? ''
         : (o.parou ? ' <span class="dash-zerou" title="Gastou no período comparado e nada agora">parou</span>'
         : (o.novo ? ' <span class="dash-novo" title="Sem gasto no período comparado">começou</span>' : ''));
-      return '<tr'+(o.parou&&!(o.receita>0)?' class="dash-zerado"':'')+'>'
+      return '<tr'+(o.parou&&!(o.receita>0)?' class="dash-zerado"':'')
+        +(_ads.agrupar==='marca'?'':' data-sku="'+esc(o.sku)+'" style="cursor:pointer" onclick="adsAbrirCard(this)"')+'>'
         +'<td style="max-width:230px">'
         +(_ads.agrupar==='marca'
           ? '<div style="font-size:12.5px;color:var(--slate-900);font-weight:600">'+esc(o.titulo)+tag+'</div>'
@@ -21261,6 +21271,72 @@ html body .page:not(#page-home) .v5-cab .v5-barra{ justify-content:flex-end !imp
 html body .page:not(#page-home) .v5-cab .v5-barra > :first-child{ margin-right:auto; }
 html body .page:not(#page-home) .v5-alerta{ color:var(--amber) !important; }
 html body .page:not(#page-home) .v5-alerta::before{ content:"⚠ "; }
+
+/* ═══ Card do produto (22/12/2026) ═══ */
+tr.olc-row > td{ padding:0 !important; background:transparent !important; border-bottom:1px solid rgba(255,255,255,.08) !important; }
+tr.olc-row:hover > td{ background:transparent !important; }
+tr.olc-aberta > td{ background:rgba(91,164,236,.07) !important; }
+.olc{ padding:16px 20px 18px; text-align:left; white-space:normal; cursor:default; font-family:var(--font); }
+.olc .fin-loading{ padding:10px 0; }
+.olc-cab{ display:flex; justify-content:space-between; align-items:flex-start; gap:16px; margin-bottom:14px; }
+.olc-sku{ font-family:var(--mono); font-size:14px; font-weight:600; color:var(--text); }
+.olc-sku span{ font-family:var(--font); font-weight:400; font-size:12px; color:var(--brand-ink); }
+.olc-tit{ margin-top:3px; font-size:12px; color:var(--text-3); line-height:1.45; }
+.olc-tit a{ color:var(--brand-ink); text-decoration:none; } .olc-tit a:hover{ color:var(--text); }
+.olc-fechar{ flex:0 0 auto; font-family:var(--font); font-size:12.5px; color:var(--text-2); background:rgba(255,255,255,.05); border:1px solid rgba(255,255,255,.12);
+  border-radius:999px; padding:6px 14px; cursor:pointer; }
+.olc-fechar:hover{ color:var(--text); border-color:rgba(255,255,255,.22); }
+.olc-grid{ display:grid; grid-template-columns:minmax(0,1.35fr) minmax(0,1.35fr) minmax(170px,.6fr) minmax(0,1.1fr); gap:14px; }
+.olc-p{ min-width:0; padding:16px 16px 12px; border-radius:16px; display:flex; flex-direction:column;
+  background:linear-gradient(180deg, rgba(255,255,255,.055), rgba(255,255,255,.016)); border:1px solid rgba(255,255,255,.09);
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.08); }
+.olc-p > header{ display:flex; justify-content:space-between; align-items:baseline; gap:10px; margin-bottom:10px; }
+.olc-p > header h4{ margin:0; font-size:12px; font-weight:600; letter-spacing:.06em; text-transform:uppercase; color:var(--text); }
+.olc-p > header span{ font-size:11.5px; color:var(--text-3); text-align:right; }
+.olc-kv{ display:flex; align-items:center; gap:8px; flex-wrap:wrap; }
+.olc-kv b{ font-size:24px; font-weight:500; letter-spacing:-.02em; color:var(--text); line-height:1.15; font-variant-numeric:tabular-nums; }
+.olc-kv small{ font-size:11.5px; color:var(--text-3); text-transform:none; }
+.olc-sub{ margin-top:5px; font-size:12px; color:var(--text-3); line-height:1.5; }
+.olc-sub b{ color:var(--text-2); font-weight:500; }
+.olc .neg{ color:var(--coral) !important; } .olc .alerta{ color:var(--amber) !important; } .olc .bom{ color:var(--green) !important; }
+.olc-duo{ display:grid; grid-template-columns:1fr 1fr; gap:12px; }
+.olc-g{ margin-top:10px; }
+.olc-g .v5g-w{ margin:0; }
+.olc-leg{ margin-top:6px; font-size:11.5px; gap:12px; }
+.olc-leg .v5g-lmw{ display:inline-flex; align-items:center; }
+.olc-est-n{ display:flex; flex-direction:column; gap:14px; margin-top:4px; }
+.olc-est-n > div{ display:flex; flex-direction:column; }
+.olc-est-n small{ font-size:11px; letter-spacing:.07em; text-transform:uppercase; color:var(--text-3); }
+.olc-est-n b{ font-size:30px; font-weight:500; letter-spacing:-.02em; color:var(--text); line-height:1.15; font-variant-numeric:tabular-nums; }
+.olc-est-n span{ font-size:11.5px; color:var(--text-3); }
+.olc-vazio{ margin:8px 0 0; font-size:12.5px; color:var(--text-3); }
+/* edição recolhida */
+.olc-edit{ margin-top:14px; border-top:1px solid rgba(255,255,255,.07); padding-top:10px; }
+.olc-edit summary{ cursor:pointer; font-size:12.5px; color:var(--brand-ink); list-style:none; display:inline-flex; align-items:center; gap:6px; }
+.olc-edit summary::-webkit-details-marker{ display:none; }
+.olc-edit summary::before{ content:"▸"; font-size:11px; transition:transform .15s; }
+.olc-edit[open] summary::before{ transform:rotate(90deg); }
+.olc-edit-c{ display:grid; grid-template-columns:repeat(auto-fit, minmax(190px, 1fr)); gap:12px; margin-top:12px; align-items:end; }
+.olc-f{ display:flex; flex-direction:column; gap:5px; min-width:0; }
+.olc-f label{ font-size:11.5px; color:var(--text-2); } .olc-f label span{ color:var(--text-3); }
+.olc-f input{ font-family:var(--font); font-size:13px; color:var(--text); background:rgba(255,255,255,.04); border:1px solid rgba(255,255,255,.12);
+  border-radius:10px; padding:8px 10px; outline:none; }
+.olc-f input:focus{ border-color:rgba(91,164,236,.6); }
+.olc-ro{ font-size:13px; color:var(--text); padding:8px 0; } .olc-ro span{ font-size:11.5px; color:var(--text-3); }
+.olc-f-b{ flex-direction:row; align-items:center; gap:10px; }
+.olc-salvar{ font-family:var(--font); font-size:13px; font-weight:500; color:#fff; background:var(--brand); border:0; border-radius:10px; padding:9px 18px; cursor:pointer; }
+.olc-salvar:disabled{ opacity:.6; cursor:default; }
+.olc-msg{ font-size:12px; color:var(--text-3); } .olc-msg.ok{ color:var(--green); } .olc-msg.erro{ color:var(--coral); }
+@media (max-width:1500px){ .olc-grid{ grid-template-columns:repeat(6, minmax(0,1fr)); }
+  .olc-grid > .olc-p:nth-child(1), .olc-grid > .olc-p:nth-child(2){ grid-column:span 3; }
+  .olc-grid > .olc-p:nth-child(3){ grid-column:span 2; } .olc-grid > .olc-p:nth-child(4){ grid-column:span 4; } }
+@media (max-width:760px){
+  .olc{ padding:14px 12px 16px; }
+  .olc-grid{ grid-template-columns:minmax(0,1fr); gap:10px; }
+  .olc-grid > .olc-p:nth-child(n){ grid-column:auto; }
+  .olc-est-n{ flex-direction:row; gap:24px; }
+  .olc-cab{ flex-direction:row; }
+}
 </style>
 <script id="v5-js">
 /* ═══ v5 — gráficos no mesmo desenho do Dashboard (22/12/2026) ═══
@@ -21370,10 +21446,10 @@ html body .page:not(#page-home) .v5-alerta::before{ content:"⚠ "; }
       if(sr.tipo==='area' && pts.length>1) s+='<path d="M'+pts[0][0].toFixed(1)+','+YE(Math.max(bE,0)).toFixed(1)+' L'+lin.replace(/ /g,' L')+' L'+pts[pts.length-1][0].toFixed(1)+','+YE(Math.max(bE,0)).toFixed(1)+' Z" fill="url(#'+id+'b'+k+')"/>';
       s+='<polyline points="'+lin+'" fill="none" stroke="'+cor(sr.cor)+'" stroke-width="'+(sr.tracejado?1.6:2.2)+'" stroke-linejoin="round" stroke-linecap="round"'
         +(sr.tracejado?' stroke-dasharray="5 5" opacity=".7"':' style="filter:drop-shadow(0 0 5px '+cor(sr.cor)+')" ')+'/>';
-      if(pts.length<=31) pts.forEach(function(p){ s+='<circle cx="'+p[0].toFixed(1)+'" cy="'+p[1].toFixed(1)+'" r="'+(pts.length>16?2:2.8)+'" fill="'+cor(sr.cor)+'" stroke="#0A0C0F" stroke-width="1.5"/>'; });
+      if(pts.length<=31 && cfg.pontos!==false) pts.forEach(function(p){ s+='<circle cx="'+p[0].toFixed(1)+'" cy="'+p[1].toFixed(1)+'" r="'+(pts.length>16?2:2.8)+'" fill="'+cor(sr.cor)+'" stroke="#0A0C0F" stroke-width="1.5"/>'; });
     });
     // rótulos acima e no eixo x
-    var maxRot=cfg.maxRot||Math.max(2, Math.floor(pw/(mob?44:56)));
+    var maxRot=Math.min(cfg.maxRot||99, Math.max(2, Math.floor(pw/(mob?44:56))));
     var pulo=Math.max(1, Math.ceil(n/maxRot));
     cats.forEach(function(c,i){
       var mostra = (n-1-i)%pulo===0;
@@ -21671,7 +21747,7 @@ html body .page:not(#page-home) .v5-alerta::before{ content:"⚠ "; }
   }
   function linhasPrincipais(tb){
     return [].slice.call(tb.rows).filter(function(r){
-      return r.style.display!=='none' && !r.matches('.v5-sub-l, [class*="detalhe"], [class*="-det"], .cup2-grupo, .sub, .filho, [id*="det"]') && !r.querySelector('td[colspan]:only-child');
+      return r.style.display!=='none' && !r.matches('.olc-row, .v5-sub-l, [class*="detalhe"], [class*="-det"], .cup2-grupo, .sub, .filho, [id*="det"]') && !r.querySelector('td[colspan]:only-child');
     });
   }
   function varrerTabelas(pg){
@@ -21732,6 +21808,254 @@ html body .page:not(#page-home) .v5-alerta::before{ content:"⚠ "; }
   }
   document.addEventListener('input', function(e){ if(e.target.closest && e.target.closest('.page')) agendar(); }, true);
   if(document.readyState==='loading') document.addEventListener('DOMContentLoaded', ligar); else ligar();
+})();
+
+/* ═══ Card do produto (22/12/2026) ═══
+   O mesmo card abre dentro da linha da tabela no Dashboard, no Catálogo
+   (botão "Detalhes") e no Ads ("Por anúncio"). Só o que o Ale usa:
+     1. Faturamento — mês atual dia a dia × mês passado (tracejado), projeção do mês;
+     2. MPA e Ads — no período escolhido na tela: MPA % e R$, TACOS real × alvo,
+        TACOS dia a dia com a linha do alvo;
+     3. Estoque — Full e galpão (depósito do ML), da foto mais recente;
+     4. Avaliações — notas por semana, últimas 8 semanas.
+   Embaixo, recolhido: editar TACOS alvo, estoque mínimo, custo manual e o
+   vínculo com o Hub.
+   Fórmulas iguais às do Dashboard: M.C. vem do Hub (hubMcPre), MPA = M.C. − TACOS
+   real, MPA R$ = receita × M.C. − gasto em Ads, alvo = skus.tacos_alvo. */
+(function(){
+  var CACHE={}, TTL=180000;
+  function iso(d){ return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0'); }
+  function soma(d,n){ var x=new Date(d+'T12:00:00'); x.setDate(x.getDate()+n); return iso(x); }
+  function esc(s){ return String(s==null?'':s).replace(/[&<>"']/g,function(c){ return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]; }); }
+  function br(v,c){ return Number(v).toFixed(c).replace('.',','); }
+  function fR(v){ return (v===null||v===undefined||!isFinite(v))?'—':'R$ '+Number(v).toLocaleString('pt-BR',{minimumFractionDigits:2,maximumFractionDigits:2}); }
+  function fP(v,c){ return (v===null||v===undefined||!isFinite(v))?'—':br(v*100,c===undefined?1:c)+'%'; }
+  function fPP(v){ return (v===null||v===undefined||!isFinite(v))?'—':(v>0?'+':v<0?'−':'')+br(Math.abs(v*100),1)+' p.p.'; }
+  function fN(v){ return Math.round(Number(v)||0).toLocaleString('pt-BR'); }
+  function dm(d){ return d.slice(8)+'/'+d.slice(5,7); }
+  var MESES=['jan','fev','mar','abr','mai','jun','jul','ago','set','out','nov','dez'];
+  function nomeMes(m){ return MESES[+m.slice(5,7)-1]+'/'+m.slice(2,4); }
+  function pill(v, inv){
+    if(v===null||v===undefined||!isFinite(v)) return '';
+    var bom = inv ? v<0 : v>0, neutro=Math.abs(v)<0.0005;
+    return '<span class="v5-pill"><span style="color:'+(neutro?'var(--text-3)':bom?'var(--green)':'var(--coral)')+'">'+(neutro?'=':v>0?'▲':'▼')+' '+br(Math.abs(v*100),1)+'%</span></span>';
+  }
+
+  async function itensDoSku(sku){
+    if(String(sku).indexOf('item:')===0) return [String(sku).slice(5)];
+    var r=await sb.from('ml_anuncios').select('item_id,data').eq('conta','Logbox').eq('sku',sku).gte('data',soma(iso(new Date()),-10)).order('data',{ascending:false}).limit(200);
+    if(r.error) throw r.error;
+    var vistos={}, ids=[]; (r.data||[]).forEach(function(x){ if(!vistos[x.item_id]){ vistos[x.item_id]=1; ids.push(x.item_id); } });
+    return ids;
+  }
+  function todas(tab, cols, ids, campoData, desde, rot){
+    return sbTodas(function(a,b){ return sbP(tab,cols).eq('conta','Logbox').in('item_id',ids).gte(campoData,desde)
+      .order(campoData,{ascending:false}).order('item_id',{ascending:true}).range(a,b); }, rot);
+  }
+
+  async function carregar(o){
+    var hoje=iso(new Date()), mesIni=hoje.slice(0,8)+'01';
+    var ant=new Date(mesIni+'T12:00:00'); ant.setMonth(ant.getMonth()-1); var antIni=iso(ant);
+    var per=o.periodo||{ini:soma(hoje,-6), fim:hoje};
+    // gráfico de TACOS: o período; se ele tiver menos de 3 dias, os últimos 7
+    var gIni=per.ini, gFim=per.fim; if((new Date(gFim)-new Date(gIni))/864e5<2){ gIni=soma(gFim,-6); }
+    var desdeV=[antIni, per.ini, gIni].sort()[0];
+    var ids=(o.itemIds&&o.itemIds.length)?o.itemIds:await itensDoSku(o.sku);
+    if(!ids.length) return {vazio:true};
+    var r=await Promise.all([
+      todas('ml_vendas','item_id,data,receita', ids, 'data', desdeV, 'card/vendas'),
+      todas('ml_ads_reports','item_id,data,gasto', ids, 'data', [per.ini,gIni].sort()[0], 'card/ads'),
+      todas('ml_anuncios','item_id,data,estoque_full,estoque_deposito,estoque,permalink', ids, 'data', soma(hoje,-10), 'card/estoque'),
+      todas('ml_reviews','item_id,nota,data', ids, 'data', soma(hoje,-55), 'card/notas'),
+      sb.from('skus').select('sku,tacos_alvo,estoque_minimo,custo,custo_fonte').eq('conta','Logbox').eq('sku',String(o.sku)).limit(1),
+      (typeof hubMcCarregar==='function'?hubMcCarregar():Promise.resolve({})),
+      (typeof hubLinksCarregar==='function'?hubLinksCarregar():Promise.resolve({})),
+      (typeof hubCustosCarregar==='function'?hubCustosCarregar():Promise.resolve({}))
+    ]);
+    for(var i=0;i<4;i++) if(r[i].error) throw r[i].error;
+    if(r[4].error) throw r[4].error;
+    var V=r[0].data||[], A=r[1].data||[], E=r[2].data||[], N=r[3].data||[], S=(r[4].data||[])[0]||null;
+    var hubMap=r[5]||{}, links=r[6]||{}, custos=r[7]||{};
+    var sku=String(o.sku), semSku=sku.indexOf('item:')===0;
+    var h=(typeof hubResolver==='function')?hubResolver(hubMap, links, semSku?null:sku, o.chaveLocal||sku, 'meli'):null;
+    var mc=h?hubMcPre(h.entry)/100:null;
+    var alvo=S?skuTacosAlvo(S.tacos_alvo):null;
+    // faturamento por dia
+    var porDia={}; V.forEach(function(x){ var d=String(x.data).slice(0,10); porDia[d]=(porDia[d]||0)+(Number(x.receita)||0); });
+    var gastoDia={}; A.forEach(function(x){ var d=String(x.data).slice(0,10); gastoDia[d]=(gastoDia[d]||0)+(Number(x.gasto)||0); });
+    // estoque: a foto mais recente de cada anúncio
+    var ult={}; E.forEach(function(x){ if(!ult[x.item_id] || x.data>ult[x.item_id].data) ult[x.item_id]=x; });
+    // Full: a mesma regra das outras telas (skuEstoqueAcumular — anúncios do mesmo SKU apontam
+    // para o mesmo estoque e não podem somar duas vezes). Galpão: o mesmo número repetido nos
+    // anúncios do SKU é o mesmo depósito e conta uma vez; números diferentes somam.
+    var acc=null, gal={}, temG=false, foto=null, link=null;
+    Object.keys(ult).forEach(function(k){ var x=ult[k];
+      acc=(typeof skuEstoqueAcumular==='function')?skuEstoqueAcumular(acc, x):acc;
+      if(x.estoque_deposito!==null&&x.estoque_deposito!==undefined){ gal[Number(x.estoque_deposito)||0]=1; temG=true; }
+      if(!foto||x.data>foto) foto=x.data; if(!link&&x.permalink) link=x.permalink; });
+    var temF=Object.keys(ult).some(function(k){ return ult[k].estoque_full!==null&&ult[k].estoque_full!==undefined; });
+    var full=acc?acc.full:0, galpao=Object.keys(gal).reduce(function(a,b){ return a+Number(b); },0);
+    return { ids:ids, hoje:hoje, mesIni:mesIni, antIni:antIni, per:per, gIni:gIni, gFim:gFim, porDia:porDia, gastoDia:gastoDia,
+      mc:mc, alvo:alvo, viaLink:h?h.viaLink:false, skuHub:h?h.skuHub:null, sku:sku, semSku:semSku,
+      full:temF?full:null, galpao:temG?galpao:null, foto:foto, link:link, notas:N,
+      skuRow:S, custoHub:(h&&custos[h.skuHub])||(custos[sku])||null, linkAtual:links[o.chaveLocal||sku]||'' };
+  }
+
+  /* ── painéis ── */
+  function pFat(d, id){
+    var hoje=d.hoje, diaHoje=+hoje.slice(8), mes=hoje.slice(0,7), mesA=d.antIni.slice(0,7);
+    var nDiasA=new Date(+mesA.slice(0,4), +mesA.slice(5,7), 0).getDate(), nDias=new Date(+mes.slice(0,4), +mes.slice(5,7), 0).getDate();
+    var at=[], an=[], totAt=0, totAnt=0, ateOntem=0, antAteOntem=0;
+    for(var i=1;i<=Math.max(nDias,nDiasA);i++){
+      var dA=mes+'-'+String(i).padStart(2,'0'), dB=mesA+'-'+String(i).padStart(2,'0');
+      var vA=i<=diaHoje?(d.porDia[dA]||0):null, vB=i<=nDiasA?(d.porDia[dB]||0):null;
+      at.push(i<=nDias?vA:null); an.push(vB);
+      if(vA!==null){ totAt+=vA; if(i<diaHoje) ateOntem+=vA; }
+      if(vB!==null){ totAnt+=vB; if(i<diaHoje) antAteOntem+=vB; }
+    }
+    // projeção: até ontem + média dos últimos 7 dias fechados × dias que faltam (mesma conta da Meta do Dashboard)
+    var u7=0, n7=0; for(var k=1;k<=7;k++){ var dd=soma(hoje,-k); if(dd>=d.mesIni){ u7+=d.porDia[dd]||0; n7++; } }
+    var proj = diaHoje>1 && n7 ? Math.max(totAt, ateOntem + (u7/n7)*(nDias-diaHoje+1)) : null;
+    var varia = diaHoje>1 && antAteOntem>0 ? ateOntem/antAteOntem-1 : null;
+    G[id+'f']={ cats:at.map(function(_,i){ return {rot:String(i+1), dica:String(i+1).padStart(2,'0')+'/'+mes.slice(5,7)+' × '+String(i+1).padStart(2,'0')+'/'+mesA.slice(5,7)}; }),
+      series:[ {rot:nomeMes(mes), cor:v5Cor.azul, tipo:'area', v:at, fmt:v5Rs},
+               {rot:nomeMes(mesA), cor:'rgba(236,239,242,.55)', tipo:'linha', tracejado:true, v:an, fmt:v5Rs} ],
+      fmtE:v5Eixo, altura:170, maxRot:6, legenda:false, pontos:false };
+    return '<section class="olc-p"><header><h4>Faturamento</h4><span>'+nomeMes(mes)+' × '+nomeMes(mesA)+'</span></header>'
+      +'<div class="olc-kv"><b>'+v5Rs(totAt)+'</b>'+pill(varia)+'</div>'
+      +'<div class="olc-sub">'+(varia!==null?'até ontem × 1 a '+String(diaHoje-1).padStart(2,'0')+'/'+mesA.slice(5,7)+' · ':'')
+        +'projeção '+(proj!==null?'<b>'+v5Rs(proj)+'</b>':'—')+' · '+nomeMes(mesA)+' fechou em <b>'+v5Rs(totAnt)+'</b></div>'
+      +'<div class="olc-g" data-g="'+id+'f"></div>'
+      +'<div class="v4-leg olc-leg"><span class="v4-l-cur">'+nomeMes(mes)+'</span><span class="v4-l-ant">'+nomeMes(mesA)+'</span></div></section>';
+  }
+  function pMpa(d, id, rotPer){
+    var rec=0, ads=0;
+    Object.keys(d.porDia).forEach(function(k){ if(k>=d.per.ini && k<=d.per.fim) rec+=d.porDia[k]; });
+    Object.keys(d.gastoDia).forEach(function(k){ if(k>=d.per.ini && k<=d.per.fim) ads+=d.gastoDia[k]; });
+    var tacos=rec>0?ads/rec:null, mcVal=d.mc!==null?rec*d.mc:null, mpaVal=mcVal!==null?mcVal-ads:null, mpaPct=(mpaVal!==null&&rec>0)?mpaVal/rec:null;
+    var desvio=(tacos!==null&&d.alvo!==null)?tacos-d.alvo:null, tol=(typeof LED_DESVIO_ADS==='number')?LED_DESVIO_ADS:0.02;
+    var acima=desvio!==null && desvio>tol && ads>0;
+    var cats=[], tv=[], av=[];
+    for(var x=d.gIni; x<=d.gFim; x=soma(x,1)){ var r=d.porDia[x]||0, g=d.gastoDia[x]||0; cats.push({rot:dm(x)}); tv.push(r>0?g/r:(g>0?null:null)); av.push(d.alvo); }
+    var S=[{rot:'TACOS', cor:acima?v5Cor.ambar:v5Cor.azul, tipo:'linha', v:tv, fmt:function(v){ return v5Pct(v,2); }}];
+    if(d.alvo!==null) S.push({rot:'Alvo', cor:'rgba(236,239,242,.55)', tipo:'linha', tracejado:true, v:av, fmt:function(v){ return v5Pct(v,1); }});
+    G[id+'t']={ cats:cats, series:S, fmtE:function(v){ return v5Pct(v,1); }, altura:170, maxRot:6, legenda:false };
+    var gRot = d.gIni===d.per.ini ? '' : ' · gráfico: últimos 7 dias';
+    return '<section class="olc-p"><header><h4>MPA e Ads</h4><span>'+esc(rotPer)+gRot+'</span></header>'
+      +'<div class="olc-duo"><div><div class="olc-kv"><b'+(mpaPct!==null&&mpaPct<0?' class="neg"':'')+'>'+(d.mc===null?'—':fP(mpaPct,1))+'</b><small>MPA</small></div>'
+        +'<div class="olc-sub">'+(d.mc===null?(d.semHub?'entre no Hub para ver':'SKU sem plano no Hub'):'<b>'+fR(mpaVal)+'</b> · M.C. Hub '+fP(d.mc,1))+'</div></div>'
+      +'<div><div class="olc-kv"><b'+(acima?' class="alerta"':'')+'>'+fP(tacos,2)+'</b><small>TACOS</small></div>'
+        +'<div class="olc-sub">'+(d.alvo!==null?'alvo '+fP(d.alvo,1)+' · <span class="'+(acima?'alerta':desvio>0?'':'bom')+'">'+fPP(desvio)+'</span>':'sem TACOS alvo')+' · gasto '+v5Rs(ads)+'</div></div></div>'
+      +'<div class="olc-g" data-g="'+id+'t"></div>'
+      +'<div class="v4-leg olc-leg"><span class="v5g-lmw"><i class="v5g-lm" style="border-color:'+(acima?v5Cor.ambar:v5Cor.azul)+'"></i>TACOS do dia</span>'+(d.alvo!==null?'<span class="v4-l-ant">alvo do SKU</span>':'')+'</div></section>';
+  }
+  function pEst(d){
+    var dt=d.foto?dm(String(d.foto).slice(0,10)):'';
+    return '<section class="olc-p olc-est"><header><h4>Estoque</h4><span>'+(dt?'foto de '+dt:'')+'</span></header>'
+      +'<div class="olc-est-n"><div><small>Full</small><b>'+(d.full===null?'—':fN(d.full))+' <span>un</span></b></div>'
+      +'<div><small>Galpão</small><b>'+(d.galpao===null?'—':fN(d.galpao))+' <span>un</span></b></div></div></section>';
+  }
+  function pNotas(d, id){
+    var fim=d.hoje, sem=[];
+    for(var w=7;w>=0;w--){ var a=soma(fim,-(w*7+6)), b=soma(fim,-(w*7)); sem.push({a:a,b:b,n:[0,0,0,0,0]}); }
+    var tot=0, s=0;
+    d.notas.forEach(function(r){ var x=String(r.data).slice(0,10), n=Number(r.nota); if(!(n>=1&&n<=5)) return;
+      sem.forEach(function(w){ if(x>=w.a && x<=w.b){ w.n[n-1]++; tot++; s+=n; } }); });
+    var cor=[v5Cor.coral, v5Cor.ambar, v5Cor.cinza, v5Cor.verdeC, v5Cor.verde];
+    G[id+'n']={ cats:sem.map(function(w){ return {rot:dm(w.a), dica:dm(w.a)+' a '+dm(w.b)}; }),
+      series:[5,4,3,2,1].map(function(e){ return {rot:e+'★', cor:cor[e-1], pilha:'n', v:sem.map(function(w){ return w.n[e-1]; }), fmt:function(v){ return fN(v); }}; }).reverse(),
+      fmtE:function(v){ return fN(v); }, altura:170, maxRot:8, legenda:false,
+      dicaExtra:function(i){ var w=sem[i], n=w.n.reduce(function(a,b){ return a+b; },0); var m=n?w.n.reduce(function(a,b,k){ return a+b*(k+1); },0)/n:null; return '<div><span>Média da semana</span>'+(m?br(m,2)+' ★':'—')+'</div>'; } };
+    var ruins=sem.reduce(function(a,w){ return a+w.n[0]+w.n[1]; },0);
+    return '<section class="olc-p"><header><h4>Avaliações</h4><span>por semana · 8 semanas</span></header>'
+      +'<div class="olc-kv"><b>'+(tot?br(s/tot,2)+' ★':'—')+'</b><small>'+fN(tot)+' nota'+(tot===1?'':'s')+(ruins?' · <span class="neg">'+ruins+' de 1–2★</span>':'')+'</small></div>'
+      +(tot?'<div class="olc-g" data-g="'+id+'n"></div>':'<div class="olc-vazio">Nenhuma avaliação nas últimas 8 semanas.</div>')
+      +(tot?'<div class="v4-leg olc-leg">'+[5,4,3,2,1].map(function(e){ return '<span><i class="v5g-bm" style="background:'+cor[e-1]+'"></i>'+e+'★</span>'; }).join('')+'</div>':'')+'</section>';
+  }
+  function pEditar(d, o){
+    var S=d.skuRow||{}, ta=S.tacos_alvo!==null&&S.tacos_alvo!==undefined?S.tacos_alvo:'', em=S.estoque_minimo!==null&&S.estoque_minimo!==undefined?S.estoque_minimo:'';
+    var custo = d.custoHub ? '<div class="olc-f"><label>Custo</label><div class="olc-ro">'+fR(d.custoHub)+' <span>· do Hub de Precificação (muda lá)</span></div></div>'
+      : '<div class="olc-f"><label>Custo (R$) <span>· só para SKU fora do Hub</span></label><input type="number" step="0.01" data-c="custo" value="'+(S.custo_fonte==='manual'&&S.custo>0?Number(S.custo).toFixed(2):'')+'" placeholder="'+(typeof _hubEstado!=='undefined'&&_hubEstado==='ok'?'não está no Hub':'entre no Hub para ver o custo')+'"></div>';
+    return '<details class="olc-edit"'+(d.semSku?' hidden':'')+'><summary>Editar dados do SKU</summary><div class="olc-edit-c">'
+      +'<div class="olc-f"><label>TACOS alvo (%)</label><input type="number" step="0.1" data-c="tacos" value="'+esc(ta)+'"></div>'
+      +'<div class="olc-f"><label>Estoque mínimo (un)</label><input type="number" step="1" data-c="minimo" value="'+esc(em)+'"></div>'
+      +custo
+      +'<div class="olc-f"><label>SKU no Hub <span>· só se for diferente</span></label><input type="text" data-c="hub" value="'+esc(d.linkAtual||'')+'" placeholder="'+esc(d.sku)+'"></div>'
+      +'<div class="olc-f olc-f-b"><button type="button" class="olc-salvar" onclick="olCardSalvar(this)">Salvar</button><span class="olc-msg"></span></div>'
+      +'</div></details>';
+  }
+
+  var G={}, seq=0;
+  function montar(cel, o){
+    var id='olc'+(++seq), k=o.sku+'|'+(o.periodo?o.periodo.ini+'|'+o.periodo.fim:'');
+    cel.innerHTML='<div class="olc"><div class="fin-loading"><div class="fin-spinner"></div> Abrindo o produto…</div></div>';
+    var c=CACHE[k];
+    var p=(c && Date.now()-c.t<TTL) ? c.p : (CACHE[k]={t:Date.now(), p:carregar(o)}).p;
+    p.then(function(d){
+      if(!cel.isConnected) return;
+      if(d.vazio){ cel.innerHTML='<div class="olc"><p class="olc-vazio">Sem anúncio deste SKU no snapshot de hoje.</p></div>'; return; }
+      d.semHub = typeof _hubEstado!=='undefined' && _hubEstado!=='ok';
+      var per=o.periodo||d.per, rotPer=(o.rotPeriodo||'')+(o.rotPeriodo?' · ':'')+dm(per.ini)+(per.fim!==per.ini?' a '+dm(per.fim):'');
+      var h='<div class="olc" data-sku="'+esc(o.sku)+'" data-chave="'+esc(o.chaveLocal||o.sku)+'" data-k="'+esc(k)+'">'
+        +'<div class="olc-cab"><div><div class="olc-sku">'+esc(o.sku)+(d.viaLink?' <span>↔ '+esc(d.skuHub)+'</span>':'')+'</div>'
+        +'<div class="olc-tit">'+esc(o.titulo||'')+(d.link?' · <a href="'+esc(d.link)+'" target="_blank" rel="noopener">ver no ML ↗</a>':'')+'</div></div>'
+        +'<button type="button" class="olc-fechar" aria-label="Fechar">Fechar</button></div>'
+        +'<div class="olc-grid">'+pFat(d,id)+pMpa(d,id,rotPer)+pEst(d)+pNotas(d,id)+'</div>'
+        +pEditar(d,o)+'</div>';
+      cel.innerHTML=h;
+      cel.querySelectorAll('.olc-g').forEach(function(g){ var cfg=G[g.getAttribute('data-g')]; if(cfg) v5Graf(g, cfg); });
+      cel.querySelector('.olc-fechar').addEventListener('click', function(e){ e.stopPropagation(); if(o.fechar) o.fechar(); });
+      cel.querySelector('.olc').addEventListener('click', function(e){ e.stopPropagation(); });
+    }).catch(function(e){
+      delete CACHE[k];
+      console.error('[OfficeLed] card do produto', e);
+      if(cel.isConnected) cel.innerHTML='<div class="olc"><p class="olc-vazio">Não consegui abrir o produto: '+esc(String(e&&e.message||e))+'</p></div>';
+    });
+  }
+  window.olCardMontar=montar;
+
+  /* abre/fecha o card logo abaixo de uma linha (Catálogo e Ads) */
+  window.olCardAlternar=function(tr, o){
+    if(!tr) return;
+    var prox=tr.nextElementSibling;
+    if(prox && prox.classList.contains('olc-row') && prox.dataset.sku===String(o.sku)){ prox.remove(); tr.classList.remove('olc-aberta'); return; }
+    var tb=tr.parentElement;
+    tb.querySelectorAll(':scope > tr.olc-row').forEach(function(x){ x.remove(); });
+    tb.querySelectorAll(':scope > tr.olc-aberta').forEach(function(x){ x.classList.remove('olc-aberta'); });
+    var n=0; [].forEach.call(tr.cells,function(c){ n+=c.colSpan||1; });
+    var nova=document.createElement('tr'); nova.className='olc-row'; nova.dataset.sku=String(o.sku);
+    nova.innerHTML='<td colspan="'+n+'"></td>';
+    tr.parentNode.insertBefore(nova, tr.nextSibling); tr.classList.add('olc-aberta');
+    o.fechar=o.fechar||function(){ nova.remove(); tr.classList.remove('olc-aberta'); };
+    montar(nova.firstElementChild, o);
+    var top=tr.getBoundingClientRect().top; if(top<80 || top>window.innerHeight-200) tr.scrollIntoView({behavior:'smooth', block:'start'});
+  };
+
+  /* salvar a edição recolhida */
+  window.olCardSalvar=async function(btn){
+    var box=btn.closest('.olc'), msg=box.querySelector('.olc-msg'), sku=box.dataset.sku, chave=box.dataset.chave;
+    var v=function(c){ var el=box.querySelector('[data-c="'+c+'"]'); return el?el.value.trim():null; };
+    var ta=v('tacos'), em=v('minimo'), cu=v('custo'), hub=v('hub');
+    var campos={};
+    if(ta!==null && ta!==''){ var n=parseFloat(ta.replace(',','.')); if(isNaN(n)){ msg.textContent='TACOS alvo inválido'; return; } campos.tacos_alvo=n; }
+    if(em!==null && em!==''){ var m=parseInt(em,10); if(isNaN(m)){ msg.textContent='Estoque mínimo inválido'; return; } campos.estoque_minimo=m; }
+    if(cu!==null && cu!==''){ var c=parseFloat(cu.replace(',','.')); if(isNaN(c)){ msg.textContent='Custo inválido'; return; } campos.custo=c; campos.custo_fonte='manual'; }
+    btn.disabled=true; msg.textContent='Salvando…'; msg.className='olc-msg';
+    try{
+      if(Object.keys(campos).length){ var ok=await prodUpsertSku(sku, campos); if(!ok) throw new Error('não salvou'); }
+      var antes=(box.querySelector('[data-c="hub"]')||{}).defaultValue||'';
+      if(hub!==null && hub!==antes){
+        var hm=(typeof _hubMcCache!=='undefined' && _hubMcCache) ? _hubMcCache : {};
+        if(hub && !Object.keys(hm).length) throw new Error('entre no Hub de Precificação para conferir esse SKU antes de vincular');
+        if(hub && !(hm[hub]&&hm[hub]['meli'])) throw new Error('esse SKU não existe no Hub (ou não tem M.C. do Mercado Livre)');
+        var r=await hubLinkSalvar(chave, hub); if(r.error) throw new Error(r.error);
+      }
+      Object.keys(CACHE).forEach(function(k){ if(k.indexOf(sku+'|')===0) delete CACHE[k]; });
+      if(typeof lbxInvalidar==='function') lbxInvalidar();
+      msg.textContent='Salvo ✓ — as telas atualizam na próxima leitura'; msg.className='olc-msg ok';
+    }catch(e){ msg.textContent='Erro: '+(e.message||e); msg.className='olc-msg erro'; }
+    btn.disabled=false;
+  };
 })();
 
 </script>
