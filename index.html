@@ -2138,6 +2138,186 @@ window.sbAuditar = async function(tabelas){
 // A chave anon é pública (está no HTML do hub em logbox-fin.github.io/hubprecificacao/).
 const HUB_SUPA_URL = 'https://xvecqetlptysnsjadvzb.supabase.co';
 const HUB_SUPA_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Inh2ZWNxZXRscHR5c25zamFkdnpiIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NzYzNjMxNTIsImV4cCI6MjA5MTkzOTE1Mn0.KQ1c30VsZc_JupmEov5a7v8T2M9dEMYaEY80o-eHZWY';
+/* ═══ HUB DE PRECIFICAÇÃO — login próprio do SellerHub (22/12/2026) ═══════════
+   Desde 21/12/2026 o banco do Hub (projeto xvecqetlptysnsjadvzb) não responde à
+   chave pública: exigência de segurança da Amazon (SP-API). O SellerHub entra
+   com o usuário próprio "sellerhub", só de leitura, com senha + código do
+   celular (TOTP). Como foi combinado com o Claude que cuida dos hubs:
+     1. POST /functions/v1/auth-entrar {usuario, senha, sistema, dispositivo}
+     2. hubSb.auth.setSession(session)
+     3. sem "confiavel": código de 6 dígitos (mfa.challengeAndVerify) — sem tela
+        de cadastro de QR (o cadastro é feito no próprio Hub)
+     4. opcional: rpc dispositivo_criar → lembra o computador por 30 dias
+   Regras: a senha nunca é guardada (nem no código, nem no localStorage); o
+   cliente usa storageKey próprio para não mexer no login pessoal dos hubs;
+   nada de GRANT/RLS do nosso lado. Consulta que volta 401/42501, ou vazia de
+   repente, pede o login de novo. */
+const hubSb = supabase.createClient(HUB_SUPA_URL, HUB_SUPA_KEY, {
+  auth: { storageKey: 'sellerhub-auth', persistSession: true, autoRefreshToken: true, detectSessionInUrl: false }
+});
+const HUB_DISP_KEY = 'lb_disp_sellerhub';
+let _hubEstado = 'verificando';   // 'ok' | 'login' | 'verificando'
+
+class HubSemLogin extends Error {}
+
+/* Cabeçalhos das consultas ao Hub com a sessão do sellerhub (aal2). */
+async function hubHeaders() {
+  const { data } = await hubSb.auth.getSession();
+  const s = data && data.session;
+  if (!s) { hubPrecisaLogin(); throw new HubSemLogin('Hub de Precificação: falta entrar'); }
+  try {
+    const { data: aal } = await hubSb.auth.mfa.getAuthenticatorAssuranceLevel();
+    if (!aal || aal.currentLevel !== 'aal2') { hubPrecisaLogin(); throw new HubSemLogin('Hub de Precificação: falta o código do celular'); }
+  } catch (e) { if (e instanceof HubSemLogin) throw e; }
+  return { apikey: HUB_SUPA_KEY, Authorization: 'Bearer ' + s.access_token };
+}
+/* Resposta do Hub: 401/403/42501 = sessão vencida ou sem permissão → pede login. */
+function hubRespostaNegada(res) {
+  if (res && (res.status === 401 || res.status === 403)) { hubPrecisaLogin(); return true; }
+  return false;
+}
+function hubPrecisaLogin() { _hubEstado = 'login'; hubPintarAviso(); }
+function hubConectado() { _hubEstado = 'ok'; hubPintarAviso(); }
+
+/* ── aviso flutuante: aparece em qualquer aba enquanto o Hub estiver sem login ── */
+function hubPintarAviso() {
+  let el = document.getElementById('hub-aviso');
+  if (_hubEstado !== 'login') { if (el) el.remove(); return; }
+  if (!document.body) return;
+  if (!el) {
+    el = document.createElement('div'); el.id = 'hub-aviso';
+    el.innerHTML = '<span class="hub-av-dot"></span><span><b>Hub de Precificação desconectado</b>'
+      + '<small>M.C., MPA e Promoções ficam sem margem até entrar</small></span>'
+      + '<button type="button" onclick="hubAbrirLogin()">Entrar</button>';
+    document.body.appendChild(el);
+  }
+}
+
+/* ── tela de login ── */
+let _hubFluxo = { confiavel: false, fator: null };
+window.hubAbrirLogin = function () {
+  let bg = document.getElementById('hub-login-bg');
+  if (!bg) {
+    bg = document.createElement('div'); bg.id = 'hub-login-bg';
+    bg.innerHTML = '<div class="hub-login" role="dialog" aria-modal="true" aria-label="Entrar no Hub de Precificação">'
+      + '<button type="button" class="hub-x" onclick="hubFecharLogin()" title="Fechar">✕</button>'
+      + '<div class="hub-l-cab"><span class="hub-l-ico"></span><div><h3>Hub de Precificação</h3>'
+      + '<p>Login só de leitura do SellerHub, para trazer M.C., custos e regras fiscais.</p></div></div>'
+      + '<form id="hub-f-senha" onsubmit="event.preventDefault(); hubEntrar()">'
+      + '<label>Usuário<input id="hub-usuario" autocomplete="username" value="sellerhub" spellcheck="false"></label>'
+      + '<label>Senha<input id="hub-senha" type="password" autocomplete="current-password"></label>'
+      + '<label class="hub-chk"><input type="checkbox" id="hub-lembrar" checked> Lembrar este computador por 30 dias</label>'
+      + '<button type="submit" class="hub-btn" id="hub-b-entrar">Entrar</button></form>'
+      + '<form id="hub-f-codigo" style="display:none" onsubmit="event.preventDefault(); hubConfirmarCodigo()">'
+      + '<label>Código do app autenticador<input id="hub-codigo" inputmode="numeric" autocomplete="one-time-code" maxlength="6" placeholder="000000"></label>'
+      + '<p class="hub-dica">Abra o app autenticador e use o código da linha do <b>sellerhub</b>.</p>'
+      + '<button type="submit" class="hub-btn" id="hub-b-codigo">Confirmar</button>'
+      + '<button type="button" class="hub-link" onclick="hubVoltarSenha()">voltar</button></form>'
+      + '<div id="hub-msg" class="hub-msg"></div></div>';
+    document.body.appendChild(bg);
+    bg.addEventListener('mousedown', function (e) { if (e.target === bg) hubFecharLogin(); });
+  }
+  hubVoltarSenha();
+  bg.classList.add('on');
+  setTimeout(function () { const s = document.getElementById('hub-senha'); if (s) s.focus(); }, 50);
+};
+window.hubFecharLogin = function () {
+  const bg = document.getElementById('hub-login-bg'); if (!bg) return;
+  bg.classList.remove('on');
+  const s = document.getElementById('hub-senha'); if (s) s.value = '';
+  const c = document.getElementById('hub-codigo'); if (c) c.value = '';
+};
+window.hubVoltarSenha = function () {
+  document.getElementById('hub-f-senha').style.display = '';
+  document.getElementById('hub-f-codigo').style.display = 'none';
+  hubMsg('');
+};
+function hubMsg(t, tipo) { const m = document.getElementById('hub-msg'); if (m) { m.textContent = t || ''; m.className = 'hub-msg' + (tipo ? ' ' + tipo : ''); } }
+function hubOcupado(id, sim, rot) { const b = document.getElementById(id); if (b) { b.disabled = sim; b.textContent = rot; } }
+
+window.hubEntrar = async function () {
+  const usuario = String(document.getElementById('hub-usuario').value || '').trim();
+  const senhaEl = document.getElementById('hub-senha');
+  const senha = senhaEl.value;
+  if (!usuario || !senha) { hubMsg('Preencha usuário e senha.', 'erro'); return; }
+  hubOcupado('hub-b-entrar', true, 'Entrando…'); hubMsg('');
+  try {
+    let disp = ''; try { disp = localStorage.getItem(HUB_DISP_KEY) || ''; } catch (_) {}
+    const res = await fetch(HUB_SUPA_URL + '/functions/v1/auth-entrar', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', apikey: HUB_SUPA_KEY, Authorization: 'Bearer ' + HUB_SUPA_KEY },
+      body: JSON.stringify({ usuario: usuario, senha: senha, sistema: 'SellerHub', dispositivo: disp })
+    });
+    senhaEl.value = '';   // a senha não fica nem no campo
+    let r = null; try { r = await res.json(); } catch (_) { r = null; }
+    if (!r || !r.ok) { hubMsg((r && r.erro) || ('Não consegui entrar (HTTP ' + res.status + ').'), 'erro'); return; }
+    if (r.trocar_senha) { hubMsg('Faça o primeiro acesso pelo Hub de Precificação (trocar a senha temporária e cadastrar o código do celular) e depois volte aqui.', 'erro'); return; }
+    const { error: es } = await hubSb.auth.setSession(r.session);
+    if (es) { hubMsg('Não consegui abrir a sessão: ' + (es.message || es), 'erro'); return; }
+    _hubFluxo = { confiavel: !!r.confiavel, fator: null };
+    if (r.confiavel) { await hubConcluir(); return; }
+    const { data: aal } = await hubSb.auth.mfa.getAuthenticatorAssuranceLevel();
+    if (aal && aal.currentLevel === 'aal2') { await hubConcluir(); return; }
+    const { data: fs, error: ef } = await hubSb.auth.mfa.listFactors();
+    const f = !ef && fs && (fs.totp || []).find(function (x) { return x.status === 'verified'; });
+    if (!f) { hubMsg('Cadastre o código do celular pelo Hub de Precificação e depois volte aqui.', 'erro'); await hubSb.auth.signOut(); return; }
+    _hubFluxo.fator = f.id;
+    document.getElementById('hub-f-senha').style.display = 'none';
+    document.getElementById('hub-f-codigo').style.display = '';
+    hubMsg('');
+    setTimeout(function () { const c = document.getElementById('hub-codigo'); if (c) c.focus(); }, 50);
+  } catch (e) {
+    hubMsg('Não consegui falar com o Hub: ' + (e && e.message || e), 'erro');
+  } finally { hubOcupado('hub-b-entrar', false, 'Entrar'); }
+};
+
+window.hubConfirmarCodigo = async function () {
+  const el = document.getElementById('hub-codigo');
+  const code = String(el.value || '').replace(/\D/g, '');
+  if (code.length !== 6) { hubMsg('O código tem 6 números.', 'erro'); return; }
+  hubOcupado('hub-b-codigo', true, 'Conferindo…');
+  try {
+    const { error } = await hubSb.auth.mfa.challengeAndVerify({ factorId: _hubFluxo.fator, code: code });
+    el.value = '';
+    if (error) { hubMsg('Código errado ou vencido. Use o número que está aparecendo agora.', 'erro'); return; }
+    await hubConcluir();
+  } catch (e) { hubMsg('Não consegui conferir o código: ' + (e && e.message || e), 'erro'); }
+  finally { hubOcupado('hub-b-codigo', false, 'Confirmar'); }
+};
+
+async function hubConcluir() {
+  const lembrar = document.getElementById('hub-lembrar');
+  if (!_hubFluxo.confiavel && lembrar && lembrar.checked) {
+    try {
+      const { data } = await hubSb.rpc('dispositivo_criar', { p_navegador: navigator.userAgent });
+      if (data && data.ok && data.token) localStorage.setItem(HUB_DISP_KEY, data.token);
+    } catch (_) { /* lembrar é opcional: segue sem */ }
+  }
+  hubConectado();
+  hubMsg('Conectado. Atualizando os números…', 'ok');
+  // tudo que veio sem M.C. (Dashboard, Promoções, Ads, LED) é recalculado do zero
+  setTimeout(function () { location.reload(); }, 700);
+}
+
+window.hubSair = async function () {
+  try { await hubSb.auth.signOut(); } catch (_) {}
+  hubPrecisaLogin();
+};
+
+/* Ao abrir: sem sessão em aal2 → mostra o aviso (sem travar o resto do sistema). */
+(async function hubVerificar() {
+  try {
+    const { data } = await hubSb.auth.getSession();
+    if (!data || !data.session) { _hubEstado = 'login'; }
+    else {
+      const { data: aal } = await hubSb.auth.mfa.getAuthenticatorAssuranceLevel();
+      _hubEstado = (aal && aal.currentLevel === 'aal2') ? 'ok' : 'login';
+    }
+  } catch (_) { _hubEstado = 'login'; }
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', hubPintarAviso); else hubPintarAviso();
+})();
+hubSb.auth.onAuthStateChange(function (ev) { if (ev === 'SIGNED_OUT') hubPrecisaLogin(); });
+
 
 // Cache de MC do hub: { [sku]: { [marketplace]: { mc, ads, mc_atualizada_em } } }
 let _hubMcCache = null;
@@ -2150,12 +2330,22 @@ async function hubMcCarregar() {
   if (_hubMcPromise) return _hubMcPromise;
   _hubMcPromise = (async () => {
     try {
-      const res = await fetch(
-        `${HUB_SUPA_URL}/rest/v1/marketplace_dados?select=sku,marketplace,mc,ads,mc_atualizada_em&mc=not.is.null`,
-        { headers: { 'apikey': HUB_SUPA_KEY, 'Authorization': 'Bearer ' + HUB_SUPA_KEY } }
-      );
-      if (!res.ok) throw new Error('HTTP ' + res.status);
-      const rows = await res.json();
+      // 22/12/2026: o Hub só responde ao usuário "sellerhub" logado (senha + código do celular)
+      const h = await hubHeaders();
+      let rows = [], o = 0;
+      for (;;) {
+        const res = await fetch(
+          `${HUB_SUPA_URL}/rest/v1/marketplace_dados?select=sku,marketplace,mc,ads,mc_atualizada_em&marketplace=eq.meli&mc=not.is.null&order=id.asc&offset=${o}&limit=1000`,
+          { headers: h }
+        );
+        if (hubRespostaNegada(res)) throw new HubSemLogin('Hub de Precificação: sessão vencida');
+        if (!res.ok) throw new Error('HTTP ' + res.status);
+        const j = await res.json(); rows = rows.concat(j);
+        if (j.length < 1000) break; o += 1000;
+      }
+      // vazio de repente = sessão sem permissão (aal1 ou login desativado): pede o login de novo
+      if (!rows.length) { hubPrecisaLogin(); throw new HubSemLogin('Hub de Precificação: nenhuma linha'); }
+      hubConectado();
       const map = {};
       rows.forEach(r => {
         if (!map[r.sku]) map[r.sku] = {};
@@ -16923,13 +17113,14 @@ var HubMC=(function(){
   }
 
   async function hubDados(){
-    var h={ apikey:HUB_SUPA_KEY, Authorization:'Bearer '+HUB_SUPA_KEY };
-    async function todas(p){ var out=[], o=0; for(;;){ var r=await fetch(HUB_SUPA_URL+'/rest/v1/'+p+'&offset='+o+'&limit=1000',{headers:h}); if(!r.ok) throw new Error('Hub '+r.status); var j=await r.json(); out=out.concat(j); if(j.length<1000) break; o+=1000; } return out; }
+    var h=await hubHeaders();   // 22/12: login do sellerhub (senha + código do celular)
+    async function todas(p){ var out=[], o=0; for(;;){ var r=await fetch(HUB_SUPA_URL+'/rest/v1/'+p+'&offset='+o+'&limit=1000',{headers:h}); if(!r.ok){ hubRespostaNegada(r); throw new Error('Hub '+r.status); } var j=await r.json(); out=out.concat(j); if(j.length<1000) break; o+=1000; } return out; }
     var r=await Promise.all([
       todas('produtos?select=sku,tipo,st,ipi,icms,custo,peso&order=id.asc'),
       todas('marketplace_dados?select=sku,marketplace,preco,tar,reb,ads,pix_desc,pix_vend,mc&marketplace=eq.meli&order=id.asc'),
       todas('config?select=chave,valor&chave=eq.lb_fiscal')
     ]);
+    if(!r[1].length){ hubPrecisaLogin(); throw new Error('Hub de Precificação sem dados: entre de novo'); }
     return { produtos:r[0], md:r[1], fiscal:(r[2][0]&&r[2][0].valor)||{} };
   }
 
@@ -20015,6 +20206,8 @@ svg text[font-family="var(--mono)"]{ font-family:var(--font) !important; }
       PERIODOS.forEach(function(p){ acoes.push({tipo:'periodo', v:p[0], rot:'Dashboard: '+p[1]}); });
       acoes.push({tipo:'fn', fn:'dashRecarregar', rot:'Recarregar dados do Dashboard'});
       acoes.push({tipo:'fn', fn:'tvAbrir', rot:'Abrir Modo TV'});
+      acoes.push({tipo:'fn', fn:'hubAbrirLogin', rot:'Entrar no Hub de Precificação'});
+      acoes.push({tipo:'fn', fn:'hubSair', rot:'Sair do Hub de Precificação'});
     }
     acoes=acoes.filter(function(a){ return !q || norm(a.rot).indexOf(q)>=0; });
     if(!q) acoes=acoes.slice(0,4);
@@ -20926,6 +21119,44 @@ html body #ol-tabbar{ background:rgba(10,12,15,.72) !important; backdrop-filter:
   border-top:1px solid rgba(255,255,255,.07) !important; }
 @supports not ((backdrop-filter:blur(1px)) or (-webkit-backdrop-filter:blur(1px))){
   html body .sidebar, html body #ol-tabbar, html body .pg-head{ background:rgba(12,15,19,.97) !important; } }
+</style>
+<style id="hub-css">
+/* ═══ Hub de Precificação — aviso e tela de login (22/12/2026) ═══ */
+#hub-aviso{ position:fixed; right:20px; bottom:20px; z-index:2500; display:flex; align-items:center; gap:12px; padding:10px 10px 10px 14px;
+  border-radius:14px; background:rgba(17,20,24,.82); border:1px solid rgba(230,180,80,.35); color:var(--text-2);
+  backdrop-filter:blur(18px) saturate(140%); -webkit-backdrop-filter:blur(18px) saturate(140%);
+  box-shadow:0 18px 40px -18px rgba(0,0,0,.8), 0 0 24px -10px rgba(230,180,80,.5); font-family:var(--font); max-width:calc(100vw - 40px); }
+#hub-aviso b{ display:block; color:var(--text); font-size:13px; font-weight:600; }
+#hub-aviso small{ display:block; font-size:11.5px; color:var(--text-3); margin-top:1px; }
+#hub-aviso button{ font-family:var(--font); font-size:13px; font-weight:500; color:#fff; background:var(--brand-strong); border:0; border-radius:10px; padding:8px 14px; cursor:pointer; white-space:nowrap; }
+#hub-aviso button:hover{ background:#1A63AF; }
+.hub-av-dot{ width:8px; height:8px; border-radius:50%; background:var(--amber); box-shadow:0 0 10px rgba(230,180,80,.8); flex:none; }
+@media (max-width:768px){ #hub-aviso{ left:12px; right:12px; bottom:84px; } }
+
+#hub-login-bg{ position:fixed; inset:0; z-index:3100; display:none; align-items:center; justify-content:center; padding:16px;
+  background:rgba(5,6,7,.62); backdrop-filter:blur(6px); -webkit-backdrop-filter:blur(6px); }
+#hub-login-bg.on{ display:flex; }
+.hub-login{ position:relative; width:400px; max-width:100%; padding:24px; border-radius:20px; font-family:var(--font);
+  background:radial-gradient(90% 70% at 0% 0%, rgba(44,123,212,.22), transparent 60%), linear-gradient(180deg, rgba(255,255,255,.07), rgba(255,255,255,.02)), rgba(17,20,24,.92);
+  border:1px solid rgba(255,255,255,.1); box-shadow:inset 0 1px 0 rgba(255,255,255,.1), 0 30px 80px -20px rgba(0,0,0,.8); }
+.hub-x{ position:absolute; top:14px; right:14px; width:28px; height:28px; border-radius:8px; border:1px solid rgba(255,255,255,.12); background:none; color:var(--text-2); cursor:pointer; }
+.hub-l-cab{ display:flex; gap:12px; align-items:flex-start; margin-bottom:18px; padding-right:30px; }
+.hub-l-cab h3{ margin:0; font-size:16px; font-weight:600; color:var(--text); }
+.hub-l-cab p{ margin:4px 0 0; font-size:12.5px; line-height:1.45; color:var(--text-3); }
+.hub-l-ico{ flex:none; width:34px; height:34px; border-radius:10px; background:linear-gradient(135deg,#13579E,#5BA4EC); box-shadow:0 0 18px rgba(91,164,236,.5); }
+.hub-login label{ display:flex; flex-direction:column; gap:6px; font-size:12px; color:var(--text-2); margin-bottom:12px; }
+.hub-login input:not([type=checkbox]){ font-family:var(--font); font-size:14px; color:var(--text); padding:10px 12px; border-radius:10px;
+  background:rgba(255,255,255,.05); border:1px solid rgba(255,255,255,.14); outline:none; }
+.hub-login input:focus{ border-color:var(--brand-ink); box-shadow:0 0 0 3px rgba(91,164,236,.2); }
+#hub-codigo{ font-size:22px !important; letter-spacing:.35em; text-align:center; font-variant-numeric:tabular-nums; }
+.hub-login .hub-chk{ flex-direction:row; align-items:center; gap:8px; font-size:12.5px; color:var(--text-2); }
+.hub-btn{ width:100%; font-family:var(--font); font-size:14px; font-weight:500; color:#fff; background:var(--brand-strong); border:0; border-radius:10px; padding:11px; cursor:pointer; margin-top:4px; }
+.hub-btn:hover{ background:#1A63AF; } .hub-btn:disabled{ opacity:.6; cursor:default; }
+.hub-link{ display:block; margin:10px auto 0; background:none; border:0; color:var(--brand-ink); font-family:var(--font); font-size:12.5px; cursor:pointer; }
+.hub-dica{ margin:-4px 0 12px; font-size:12px; color:var(--text-3); }
+.hub-dica b{ color:var(--text-2); }
+.hub-msg{ margin-top:12px; font-size:12.5px; line-height:1.45; min-height:0; }
+.hub-msg.erro{ color:var(--coral); } .hub-msg.ok{ color:var(--green); }
 </style>
 
 <script id="ol-v3-js">
