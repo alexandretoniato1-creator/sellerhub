@@ -2179,6 +2179,34 @@ function hubRespostaNegada(res) {
 function hubPrecisaLogin() { _hubEstado = 'login'; hubPintarAviso(); }
 function hubConectado() { _hubEstado = 'ok'; hubPintarAviso(); }
 
+/* Custo unitário de cada SKU, direto do Hub (tabela produtos), com o mesmo
+   login. Desde 22/12/2026 o custo não fica mais copiado no OfficeLed. */
+let _hubCustoCache = null, _hubCustoPromise = null;
+async function hubCustosCarregar() {
+  if (_hubCustoCache !== null) return _hubCustoCache;
+  if (_hubCustoPromise) return _hubCustoPromise;
+  _hubCustoPromise = (async () => {
+    try {
+      const h = await hubHeaders();
+      let rows = [], o = 0;
+      for (;;) {
+        const res = await fetch(`${HUB_SUPA_URL}/rest/v1/produtos?select=sku,custo&order=id.asc&offset=${o}&limit=1000`, { headers: h });
+        if (hubRespostaNegada(res)) throw new HubSemLogin('Hub de Precificação: sessão vencida');
+        if (!res.ok) throw new Error('HTTP ' + res.status);
+        const j = await res.json(); rows = rows.concat(j);
+        if (j.length < 1000) break; o += 1000;
+      }
+      const m = {};
+      rows.forEach(function (r) { const c = parseFloat(r.custo); if (r.sku && isFinite(c) && c > 0) m[r.sku] = c; });
+      _hubCustoCache = m; return m;
+    } catch (e) {
+      if (!(e instanceof HubSemLogin)) console.warn('[OfficeLed] Hub: custos', e);
+      _hubCustoCache = {}; return {};
+    }
+  })();
+  return _hubCustoPromise;
+}
+
 /* ── aviso flutuante: aparece em qualquer aba enquanto o Hub estiver sem login ── */
 function hubPintarAviso() {
   let el = document.getElementById('hub-aviso');
@@ -3760,10 +3788,11 @@ async function renderProdutos(){
   const tbody = document.getElementById('prod-tbody');
   tbody.innerHTML = '<tr><td colspan="11" style="text-align:center;color:var(--slate-400)">Carregando...</td></tr>';
 
-  const [{anunciosRes, retratosRes, vendasRes, skusRes, reclamacoesRes}, hubMcMap, hubLinks] = await Promise.all([
+  const [{anunciosRes, retratosRes, vendasRes, skusRes, reclamacoesRes}, hubMcMap, hubLinks, hubCustos] = await Promise.all([
     lbxCarregarTudo(),
     hubMcCarregar(),
     hubLinksCarregar(),
+    hubCustosCarregar(),
   ]);
   prodExpCache = lbxExpDaTela(retratosRes.data, vendasRes.data, reclamacoesRes && reclamacoesRes.data);
   const erroTela = '<tr><td colspan="11" style="text-align:center;color:var(--coral-500)">Erro ao carregar dados. Confira se o sync já rodou.</td></tr>';
@@ -3897,6 +3926,10 @@ async function renderProdutos(){
     const hubLinked = hubEntry !== null;
     const hubViaLink = hubRes ? hubRes.viaLink : false;
     const hubSkuUsado = hubRes ? hubRes.skuHub : null;
+    // 22/12/2026: custo do Hub (pelo SKU do Hub vinculado, ou o próprio SKU); sem Hub, só o digitado aqui
+    const custoHub = (hubCustos && ((hubSkuUsado && hubCustos[hubSkuUsado]) || (sku && hubCustos[sku]))) || null;
+    const custoFinal = custoHub || custo;
+    const custoFonte = custoHub ? 'hub' : (custo > 0 ? 'manual' : null);
 
     // queda de vendas: soma o histórico diário de TODOS os itens do grupo, dia a dia
     const diasMap = {};
@@ -3951,7 +3984,7 @@ async function renderProdutos(){
 
     linhas.push({
       chave: sku || `__sem_sku__${principal.itemId}`, sku, itemId: principal.itemId, itemIds: itens.map(i=>i.itemId),
-      titulo, permalink: principal.permalink, custo, precoApi, precoConcorrente, mc,
+      titulo, permalink: principal.permalink, custo: custoFinal, custoFonte, precoApi, precoConcorrente, mc,
       receita, unidades, pedidos, visitas, conversao, gasto, tacosPct, metaTacos, acos,
       buyboxStatus, temCatalogo, experiencia,
       estoque: estoque>=0?estoque:null, estoqueDeposito: estoqueDeposito>=0?estoqueDeposito:null, estoqueFull: estoqueFull>=0?estoqueFull:null,
@@ -4590,7 +4623,9 @@ async function prodAbrirDrawer(chave){
     <div style="font-size:11px;color:var(--slate-400);margin-top:6px">Valores em R$. TACOS em vermelho passou da meta de ${l.metaTacos}%.</div>
 
     <div class="perf-section-label" style="margin-top:22px">Configuração</div>
-    <div class="m-field"><label>Custo do produto (R$)</label><input type="number" step="0.01" id="pd-custo" value="${l.custo?(+l.custo).toFixed(2):''}"></div>
+    ${l.custoFonte==='hub'
+      ? `<div class="m-field"><label>Custo do produto</label><div style="padding:6px 0;font-size:14px;color:var(--slate-900)">${fmtBRL(l.custo)} <span style="font-size:11.5px;color:var(--slate-400)">· do Hub de Precificação (muda lá)</span></div></div>`
+      : `<div class="m-field"><label>Custo do produto (R$) <span style="font-weight:400;color:var(--slate-400)">· opcional, só para SKU fora do Hub</span></label><input type="number" step="0.01" id="pd-custo" value="${l.custo?(+l.custo).toFixed(2):''}" placeholder="${_hubEstado==='ok'?'não está no Hub':'entre no Hub para ver o custo'}"></div>`}
     <div class="m-field"><label>Alvo de alerta — TACOS (%)</label><input type="number" step="0.1" id="pd-tacos-alvo" value="${l.metaTacos}">
       <div style="font-size:10.5px;color:var(--slate-400);margin-top:4px;line-height:1.4">
         Só liga o alerta aqui no OfficeLed. <strong>Não</strong> altera a margem (a M.C. vem do Hub).</div></div>
@@ -4623,11 +4658,15 @@ function closeProdDrawer(){
   document.getElementById('prod-drawer-overlay').classList.remove('active');
 }
 async function prodSalvarDrawer(sku){
-  const custo = parseFloat(document.getElementById('pd-custo').value.replace(',','.'));
+  // custo: só existe campo quando o SKU não está no Hub; vazio = não mexe
+  const cEl = document.getElementById('pd-custo'), cTxt = cEl ? cEl.value.trim() : '';
+  const custo = cTxt==='' ? null : parseFloat(cTxt.replace(',','.'));
   const tacosAlvo = parseFloat(document.getElementById('pd-tacos-alvo').value.replace(',','.'));
   const estoqueMin = parseInt(document.getElementById('pd-estoque-min').value);
-  if(isNaN(custo)||isNaN(tacosAlvo)||isNaN(estoqueMin)){ alert('Preencha todos os campos com números válidos.'); return; }
-  const ok = await prodUpsertSku(sku, {custo, tacos_alvo:tacosAlvo, estoque_minimo:estoqueMin});
+  if((custo!==null && isNaN(custo))||isNaN(tacosAlvo)||isNaN(estoqueMin)){ alert('Preencha os campos com números válidos.'); return; }
+  const campos = {tacos_alvo:tacosAlvo, estoque_minimo:estoqueMin};
+  if(custo!==null){ campos.custo = custo; campos.custo_fonte = 'manual'; }
+  const ok = await prodUpsertSku(sku, campos);
   if(ok){
     document.getElementById('pd-save-msg').textContent = 'Salvo ✓';
     lbxInvalidar();
