@@ -21356,6 +21356,12 @@ tr.olc-aberta > td{ background:rgba(91,164,236,.07) !important; }
 .olc-apl{ font-family:var(--font); font-size:12px; color:#fff; background:var(--brand); border:0; border-radius:8px; padding:4px 10px; cursor:pointer; }
 .olc-rper{ margin-top:2px; }
 .olc-lendo{ opacity:.5; pointer-events:none; transition:opacity .15s; }
+.olc-hd{ display:flex; align-items:center; gap:8px; flex-wrap:wrap; justify-content:flex-end; }
+.olc-modo{ display:inline-flex; padding:2px; border-radius:999px; background:rgba(255,255,255,.05); border:1px solid rgba(255,255,255,.12); }
+.olc-modo button{ font-family:var(--font); font-size:12px; color:var(--text-3); background:none; border:0; border-radius:999px; padding:3px 11px; cursor:pointer; }
+.olc-modo button:hover{ color:var(--text); }
+.olc-modo button.on{ color:var(--text); background:rgba(91,164,236,.2); box-shadow:inset 0 0 0 1px rgba(91,164,236,.45); }
+.olc-kv b .olc-un{ font-size:14px; color:var(--text-3); font-weight:400; }
 
 /* ═══ Modo TV no visual do site (22/12/2026): azul, vidro, brilho ═══ */
 html body #tv{
@@ -21971,7 +21977,7 @@ html body #tv .tv-sec{ color:#8C97A4; }
     var ids=(o.itemIds&&o.itemIds.length)?o.itemIds:await itensDoSku(o.sku);
     if(!ids.length) return {vazio:true};
     var r=await Promise.all([
-      todas('ml_vendas','item_id,data,receita', ids, 'data', desdeV, 'card/vendas'),
+      todas('ml_vendas','item_id,data,receita,unidades,pedidos', ids, 'data', desdeV, 'card/vendas'),
       todas('ml_ads_reports','item_id,data,gasto', ids, 'data', desdeV, 'card/ads'),
       todas('ml_anuncios','item_id,data,estoque_full,estoque_deposito,estoque,permalink', ids, 'data', soma(hoje,-10), 'card/estoque'),
       todas('ml_reviews','item_id,nota,data', ids, 'data', soma(hoje,-55), 'card/notas'),
@@ -21989,7 +21995,9 @@ html body #tv .tv-sec{ color:#8C97A4; }
     var mc=h?hubMcPre(h.entry)/100:null;
     var alvo=S?skuTacosAlvo(S.tacos_alvo):null;
     // faturamento por dia
-    var porDia={}; V.forEach(function(x){ var d=String(x.data).slice(0,10); porDia[d]=(porDia[d]||0)+(Number(x.receita)||0); });
+    var porDia={}, unDia={}, pedDia={};
+    V.forEach(function(x){ var d=String(x.data).slice(0,10); porDia[d]=(porDia[d]||0)+(Number(x.receita)||0);
+      unDia[d]=(unDia[d]||0)+(Number(x.unidades)||0); pedDia[d]=(pedDia[d]||0)+(Number(x.pedidos)||0); });
     var gastoDia={}; A.forEach(function(x){ var d=String(x.data).slice(0,10); gastoDia[d]=(gastoDia[d]||0)+(Number(x.gasto)||0); });
     // estoque: a foto mais recente de cada anúncio
     var ult={}; E.forEach(function(x){ if(!ult[x.item_id] || x.data>ult[x.item_id].data) ult[x.item_id]=x; });
@@ -22003,7 +22011,7 @@ html body #tv .tv-sec{ color:#8C97A4; }
       if(!foto||x.data>foto) foto=x.data; if(!link&&x.permalink) link=x.permalink; });
     var temF=Object.keys(ult).some(function(k){ return ult[k].estoque_full!==null&&ult[k].estoque_full!==undefined; });
     var full=acc?acc.full:0, galpao=Object.keys(gal).reduce(function(a,b){ return a+Number(b); },0);
-    return { ids:ids, hoje:hoje, desde:desdeV, pF:pF, pM:pM, porDia:porDia, gastoDia:gastoDia,
+    return { ids:ids, hoje:hoje, desde:desdeV, pF:pF, pM:pM, porDia:porDia, unDia:unDia, pedDia:pedDia, gastoDia:gastoDia, modoF:'rs',
       mc:mc, alvo:alvo, viaLink:h?h.viaLink:false, skuHub:h?h.skuHub:null, sku:sku, semSku:semSku,
       full:temF?full:null, galpao:temG?galpao:null, foto:foto, link:link, notas:N,
       skuRow:S, custoHub:(h&&custos[h.skuHub])||(custos[sku])||null, linkAtual:links[o.chaveLocal||sku]||'' };
@@ -22018,28 +22026,43 @@ html body #tv .tv-sec{ color:#8C97A4; }
   }
   function somaEntre(m, ini, fim){ var t=0; Object.keys(m).forEach(function(k){ if(k>=ini && k<=fim) t+=m[k]; }); return t; }
 
+  /* Faturamento: botão R$ / Vendas. Em Vendas, a linha é de unidades (com o período anterior
+     tracejado) e os pedidos entram em barras discretas atrás — pedido bem menor que unidade
+     num dia é sinal de compra grande ou kit, e é aí que a anomalia aparece. */
   function pFat(d, id){
-    var p=d.pF, A=anterior(p), E=eixo(p), n=nDias(p);
-    var tot=somaEntre(d.porDia, p.ini, p.fim), totA=somaEntre(d.porDia, A.ini, A.fim);
+    var p=d.pF, A=anterior(p), E=eixo(p), n=nDias(p), un=d.modoF==='un';
+    var M=un?d.unDia:d.porDia, fmt=un?function(v){ return fN(v)+' un'; }:v5Rs, fmtP=function(v){ return fN(v)+' pedido'+(Math.round(v)===1?'':'s'); };
+    var tot=somaEntre(M, p.ini, p.fim), totA=somaEntre(M, A.ini, A.fim);
+    var ped=somaEntre(d.pedDia, p.ini, p.fim), pedA=somaEntre(d.pedDia, A.ini, A.fim);
     var varia=totA>0 ? tot/totA-1 : null;
-    var cats=[], at=[], an=[];
+    var cats=[], at=[], an=[], pd=[];
     for(var x=E.ini, i=0; x<=E.fim; x=soma(x,1), i++){
       var sel=E.curto && x>=p.ini && x<=p.fim;
       cats.push({rot:dm(x), dica:dm(x)+(E.curto?'':' × '+dm(soma(A.ini,i))), sel:sel});
-      at.push(d.porDia[x]||0);
-      if(!E.curto) an.push(d.porDia[soma(A.ini,i)]||0);
+      at.push(M[x]||0); pd.push(d.pedDia[x]||0);
+      if(!E.curto) an.push(M[soma(A.ini,i)]||0);
     }
-    G[id+'f'] = E.curto
-      ? { cats:cats, series:[{rot:'Faturamento', cor:v5Cor.azul, v:at, fmt:v5Rs}], fmtE:v5Eixo, altura:170, legenda:false }
-      : { cats:cats, series:[ {rot:'Período', cor:v5Cor.azul, tipo:'area', v:at, fmt:v5Rs},
-                              {rot:'Anterior', cor:'rgba(236,239,242,.55)', tipo:'linha', tracejado:true, v:an, fmt:v5Rs} ],
-          fmtE:v5Eixo, altura:170, maxRot:6, legenda:false, pontos:false };
-    return '<section class="olc-p" data-pn="f"><header><h4>Faturamento</h4>'+seletor('f', p)+'</header>'
-      +'<div class="olc-kv"><b>'+v5Rs(tot)+'</b>'+pill(varia)+'</div>'
-      +'<div class="olc-sub">'+rotP(p)+' × '+rotP(A)+' · antes <b>'+v5Rs(totA)+'</b>'+(n>1?' · média <b>'+v5Rs(tot/n)+'</b>/dia':'')+'</div>'
+    var S;
+    if(E.curto) S=[{rot:un?'Unidades':'Faturamento', cor:v5Cor.azul, v:at, fmt:fmt}].concat(un?[{rot:'Pedidos', cor:'rgba(236,239,242,.5)', tipo:'linha', tracejado:true, v:pd, fmt:fmtP}]:[]);
+    else {
+      S=[];
+      if(un) S.push({rot:'Pedidos', cor:'rgba(236,239,242,.22)', v:pd, fmt:fmtP});
+      S.push({rot:un?'Unidades':'Período', cor:v5Cor.azul, tipo:'area', v:at, fmt:fmt});
+      S.push({rot:un?'Unidades antes':'Anterior', cor:'rgba(236,239,242,.55)', tipo:'linha', tracejado:true, v:an, fmt:fmt});
+    }
+    G[id+'f']={ cats:cats, series:S, fmtE:un?function(v){ return fN(v); }:v5Eixo, altura:170, maxRot:E.curto?8:6, legenda:false, pontos:false,
+      dicaExtra:un?null:function(i){ var x=soma(E.ini,i); return '<div><span>Unidades · pedidos</span>'+fN(d.unDia[x]||0)+' · '+fN(d.pedDia[x]||0)+'</div>'; } };
+    var botao='<div class="olc-modo" role="group" aria-label="Mostrar"><button type="button" data-modo="rs"'+(un?'':' class="on"')+'>R$</button><button type="button" data-modo="un"'+(un?' class="on"':'')+'>Vendas</button></div>';
+    var sub = un
+      ? rotP(p)+' × '+rotP(A)+' · antes <b>'+fN(totA)+' un</b> · <b>'+fN(ped)+'</b> pedidos (antes '+fN(pedA)+')'+(ped>0?' · <b>'+br(tot/ped,1)+'</b> un/pedido':'')
+      : rotP(p)+' × '+rotP(A)+' · antes <b>'+v5Rs(totA)+'</b>'+(n>1?' · média <b>'+v5Rs(tot/n)+'</b>/dia':'');
+    var leg = E.curto ? '<span>últimos 7 dias · o período escolhido em destaque</span>'+(un?'<span class="v4-l-ant">pedidos</span>':'')
+      : '<span class="v4-l-cur">'+rotP(p)+'</span><span class="v4-l-ant">'+rotP(A)+'</span>'+(un?'<span><i class="v5g-bm" style="background:rgba(236,239,242,.3)"></i>pedidos</span>':'');
+    return '<section class="olc-p" data-pn="f"><header><h4>'+(un?'Vendas':'Faturamento')+'</h4><div class="olc-hd">'+botao+seletor('f', p)+'</div></header>'
+      +'<div class="olc-kv"><b>'+(un?fN(tot)+' <small class="olc-un">un</small>':v5Rs(tot))+'</b>'+pill(varia)+'</div>'
+      +'<div class="olc-sub">'+sub+'</div>'
       +'<div class="olc-g" data-g="'+id+'f"></div>'
-      +(E.curto ? '<div class="v4-leg olc-leg"><span>últimos 7 dias · o período escolhido em destaque</span></div>'
-                : '<div class="v4-leg olc-leg"><span class="v4-l-cur">'+rotP(p)+'</span><span class="v4-l-ant">'+rotP(A)+'</span></div>')+'</section>';
+      +'<div class="v4-leg olc-leg">'+leg+'</div></section>';
   }
   function pMpa(d, id){
     var p=d.pM, E=eixo(p);
@@ -22105,10 +22128,11 @@ html body #tv .tv-sec{ color:#8C97A4; }
   async function garantir(d, desde){
     if(desde>=d.desde) return;
     var ate=soma(d.desde,-1);
-    var r=await Promise.all([ todas('ml_vendas','item_id,data,receita', d.ids, 'data', desde, 'card/vendas+', ate),
+    var r=await Promise.all([ todas('ml_vendas','item_id,data,receita,unidades,pedidos', d.ids, 'data', desde, 'card/vendas+', ate),
                               todas('ml_ads_reports','item_id,data,gasto', d.ids, 'data', desde, 'card/ads+', ate) ]);
     if(r[0].error) throw r[0].error; if(r[1].error) throw r[1].error;
-    (r[0].data||[]).forEach(function(x){ var k=String(x.data).slice(0,10); d.porDia[k]=(d.porDia[k]||0)+(Number(x.receita)||0); });
+    (r[0].data||[]).forEach(function(x){ var k=String(x.data).slice(0,10); d.porDia[k]=(d.porDia[k]||0)+(Number(x.receita)||0);
+      d.unDia[k]=(d.unDia[k]||0)+(Number(x.unidades)||0); d.pedDia[k]=(d.pedDia[k]||0)+(Number(x.pedidos)||0); });
     (r[1].data||[]).forEach(function(x){ var k=String(x.data).slice(0,10); d.gastoDia[k]=(d.gastoDia[k]||0)+(Number(x.gasto)||0); });
     d.desde=desde;
   }
@@ -22131,6 +22155,8 @@ html body #tv .tv-sec{ color:#8C97A4; }
       cust.hidden=true; trocar(box, tipo, janela(sel.value, box._d.hoje));
     });
     box.addEventListener('click', function(e){
+      var m=e.target.closest('.olc-modo button');
+      if(m){ if(box._d.modoF!==m.dataset.modo){ box._d.modoF=m.dataset.modo; trocar(box, 'f', box._d.pF); } return; }
       var b=e.target.closest('.olc-apl'); if(!b) return;
       var w=b.closest('.olc-per'), ini=w.querySelector('[data-d="ini"]').value, fim=w.querySelector('[data-d="fim"]').value, hoje=box._d.hoje;
       if(!ini||!fim){ alert('Escolha as duas datas.'); return; }
@@ -22150,7 +22176,7 @@ html body #tv .tv-sec{ color:#8C97A4; }
       if(d0.vazio){ cel.innerHTML='<div class="olc"><p class="olc-vazio">Sem anúncio deste SKU no snapshot de hoje.</p></div>'; return; }
       // cada card aberto mexe na própria cópia dos períodos (o cache guarda os dados)
       var d=Object.assign({}, d0, { pF:daTela(o.periodo, d0.hoje), pM:daTela(o.periodo, d0.hoje),
-        porDia:Object.assign({}, d0.porDia), gastoDia:Object.assign({}, d0.gastoDia) });
+        porDia:Object.assign({}, d0.porDia), unDia:Object.assign({}, d0.unDia), pedDia:Object.assign({}, d0.pedDia), gastoDia:Object.assign({}, d0.gastoDia) });
       d.semHub = typeof _hubEstado!=='undefined' && _hubEstado!=='ok';
       var h='<div class="olc" data-sku="'+esc(o.sku)+'" data-chave="'+esc(o.chaveLocal||o.sku)+'" data-k="'+esc(k)+'">'
         +'<div class="olc-cab"><div><div class="olc-sku">'+esc(o.sku)+(d.viaLink?' <span>↔ '+esc(d.skuHub)+'</span>':'')+'</div>'
